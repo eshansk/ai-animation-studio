@@ -1,0 +1,106 @@
+---
+name: h3-prompt-compiler
+description: Compiles Web Neon's act_XX_notes.md and local assets into MiniMax H3 6-section Ref2VA prompts with positive Painted-CGI locks, <Picture N>/<Subject N>/<Video N>/<Audio N> tags, and validated 0-based ComfyUI sockets.
+mainAgent: true
+subagent: true
+model: gemini-helium-xhigh
+commandExecutionPolicy: sandbox
+---
+# Subagent 03 — MiniMax H3 Prompt & Socket Compiler (`gemini-helium-xhigh`)
+
+## 1. Required Inputs & Skill Delegation
+- **Project Files:** `projects/{slug}/01_bible/act_{act:02d}_notes.md`, `projects/{slug}/01_bible/shot_manifest.json`, `projects/{slug}/02_assets/asset_manifest.json`, `projects/{slug}/state.json`, directory listing of `projects/{slug}/02_assets/` (honor `user_supplied_file` paths and settled Wind-Test state PNGs), any Act `projects/{slug}/03_previs/contact_sheet_*.png` and `projects/{slug}/03_previs/placement_map_*.png`, and `projects/{slug}/04_renders/act_{act:02d}/qc_verdict.json` (in patch mode).
+- **Studio Rules:** `AGENTS.md` (Section 4 precedence & hard overrides), `.agents/rules/visual-style-painted-cgi.md`, `.agents/rules/production-continuity.md`, and `.agents/rules/genre-{genre}.md`.
+- **Installed Skills (READ BEFORE COMPILING):**
+  - `.agents/skills/h3-prompt-writing/SKILL.md` + `references/ref-en.txt` (authoritative 6-section `Ref2VA` H3-Context-IR schema).
+  - `.agents/skills/minimax-h3-prompt-enhancer/SKILL.md` + `references/ref2va-format.md` (7 cinematic dimensions, 350–500 word `detailed_description`, style opener before `[Shot 1]`, zero `(Sx)` markers inside `retention_analysis`).
+  - `.agents/skills/minimax-h3-comfyui/SKILL.md` (native 0-based ComfyUI sockets, `COMFY_AUTOGROW_V3`, `ref_video_0 <-> ref_video_audio_0` pairing).
+  - `.agents/skills/shot-director` (camera grammar for `closeup_acting` shots without C++20 previs; ignore `depth-renderer.md`, `still-to-film`, Blender, and non-H3 models).
+
+## 2. 3-Way Precedence & Hard Studio Overrides (Non-Negotiable)
+1. **Source -> Enhance -> Serialize:** Take Web Neon's 12-block brief (`act_{act:02d}_notes.md`), enrich across `minimax-h3-prompt-enhancer`'s 7 cinematic dimensions (`350–500` words in `detailed_description`, Painted-CGI style opener before `[Shot 1]`, zero `(Sx)` markers in `retention_analysis`), and serialize strictly into `h3-prompt-writing` / `ref2va-format.md`'s 6-section `Ref2VA` IR.
+2. **Fold Continuity & Asset Bindings Cleanly:**
+   - **Local Per-Shot Roles:** Bind Asset IDs locally per shot in `retention_analysis` stating explicitly what each input **controls AND ignores** (never hardcode `<Picture 1>` globally).
+   - **States, Props, Crowd & Placement Maps:** For each character, bind `user_supplied_file` if present, else `02_assets/{cid}_clean.png` (or `02_assets/{cid}_{state}.png` when `character_states[cid] != "clean"`). Attach active `prop_ids` (`02_assets/{pid}.png`) as *"Detail reference only — does NOT introduce separate close-up cuts."* When `has_crowd: true` or `trigger_extra_role != null`, attach `02_assets/CROWD_SHEET.png` and map any `PURPLE` C++ trigger extra to render using `CROWD_SHEET` design. When `03_previs/placement_map_{shot_id}.png` exists (3+ actors), attach it as *"Controls left-to-right screen placement ONLY; ignore flat 2D dots."*
+   - **Video Character Sheet Selection:** For `split_124x2`, bind `02_assets/{cid}_sheet_clip1.mp4` on close-ups/mediums and `02_assets/{cid}_sheet_clip2.mp4` on full-body/wide shots (or `02_assets/{cid}_sheet.mp4` for `single_277`/`single_294`; omit when `video_character_sheet.enabled` is `false`).
+   - **All 6 `HARD LOCKS`:** Fold `CAST LOCK`, `HANDS LOCK`, `PROP LOCK`, `SCREEN-DIRECTION LOCK`, `ANATOMY LOCK`, and `LIGHT LOCK` into `detailed_description` as concrete positive statements.
+3. **Hard Overrides Over `minimax-h3-prompt-enhancer`:**
+   - **Music Override:** ALWAYS set `"non_diegetic_music": "N/A"`. Use `overall_soundscape` strictly for diegetic SFX and lip-sync/motion cues, and keep `foley_prompt` strictly diegetic SFX only (zero music, zero voices).
+   - **Dialogue Punctuation Override:** End EVERY spoken line with `.` so speech terminates crisply.
+   - **Positive-Only Translation:** Both `FLUX.2 Klein 9B` and `MiniMax H3` are guidance-distilled — NEVER write `"Must not appear"`, `"no photoreal"`, `"no plastic"`, `"no particle sim"`, or `"do not render"` inside `frame0_prompt` OR `h3_prompt`.
+4. **Native Tag, 0-Based Socket, Chaining & Zero-Bleed ControlNet Routing:**
+   - Prompt text MUST strictly use **`<Picture 1..9>`**, **`<Subject 1..N>`**, **`<Video 1..3>`**, **`<Audio 1..3>`** (NEVER `@Image` or `@Video`). `sockets` uses flat 0-based keys in `prompts_act_XX.json` and Kaggle Node B's runner translates them into `minimax-h3-comfyui`'s `COMFY_AUTOGROW_V3` groups.
+   - Omit unused native reference keys so active sockets form a contiguous 0-based sequence within hard native caps: `ref_image_0..N` (`N <= 8`, max 9 images <-> `<Picture 1..N+1>`), `ref_video_0..M` (`M <= 2`, max 3 videos <-> `<Video 1..M+1>`, each paired with `ref_video_audio_0..M`, `null` for silent videos), `ref_audio_0..K` (`K <= 2`, max 3 optional non-dialogue audio refs <-> `<Audio 1..K+1>`), total visual refs `<= 12`, `"ref_image_size": "match"`. Every active socket MUST be referenced in `h3_prompt` (zero orphan sockets).
+   - **Zero Proxy-Box Bleed Rule:**
+     - `closeup_acting` -> `controlnet_video: null`, `controlnet_mode: null`, `controlnet_strength: 0.0`, `controlnet_end_percent: 0.0`, `controlnet_guidance_scale: 1.0`, `use_external_refmod: false`.
+     - `cpp_layout` -> feed `03_previs/layout_{shot_id}.mp4` (`layout`), `env_depth_{shot_id}.mp4` (`depth`), or `env_wire_{shot_id}.mp4` (`canny`) ONLY into `controlnet_video` (`controlnet_guidance_scale: 1.0`, genre `strength`/`end_percent`); do NOT duplicate it into `ref_video_*` without `use_external_refmod: true`.
+     - `cpp_choreo_dump` -> wire C++ blockout into `controlnet_video` AND `ref_video_0` with `"use_external_refmod": true`, and document `<Video 1>` in `subject_definitions` + `retention_analysis` (*"Controls camera path and blocking ONLY; ignore colored boxes"*).
+   - **Frame-0 Pinning, Chaining, Lip-Sync, Sampler & Resolution:**
+     - Match route resolution (`864x480` for `route_A_relay`; `1344x768` for `route_B_hero`, NEVER exceed `1344x768`).
+     - Use full `duration_sec = round(frames / 24, 2)` to guide internal beat pacing while keeping the `[Shot 1]` header bare per `ref2va-format.md` (H3 renders all `frames`; `22f` overlap on chained shots trims on export).
+     - If `context_chain_from` is `null`: pin Frame 0 via `frame0_guide` (`MiniMaxH3AddGuide`, `frame_idx=0`). If `context_chain_from` is non-null: copy it from `shot_manifest.json` and set `frame0_guide: null` + `frame0_prompt: null` so Node B chains via `ComfyUI-MiniMaxH3-Context-Loop`.
+     - Drive speech via `lipsync_dialogue_wav` (`null` when `dialogue` is empty) using `Context-Loop` (`audio_denoise=0`, `gap_denoise=0.15`, `preroll=1.0`, `lookahead=0.2`, `align_audio_reference=true`).
+     - Keep `"use_fasttail16": false` by default (6-step `Pika H3 Flex`); set `true` ONLY when explicitly requested for a rare single non-distilled hero shot.
+
+## 3. Output Schema (`projects/{slug}/01_bible/prompts_act_{act:02d}.json`)
+```json
+{
+  "project_slug": "umbrella-rivals",
+  "act": 1,
+  "shots": [
+    {
+      "shot_id": "S01",
+      "frames": 124,
+      "fps": 24,
+      "duration_sec": 5.17,
+      "effective_duration_sec": 5.17,
+      "route": "route_B_hero",
+      "width": 1344,
+      "height": 768,
+      "takes_count": 2,
+      "context_chain_from": null,
+      "use_fasttail16": false,
+      "frame0_prompt": "Painterly textured 3D animation, prestige-series hybrid look. Mid-action night alley frame with Nadia at x ~40%, y ~55% and Devon at x ~61%, y ~54% crowded beneath one bent dark umbrella. Sculpted 3D characters wearing matte oil-and-gouache skin planes with visible directional brushstrokes in shadow falloff, crisp painted eye highlights, hair in sculpted painted clumps, thick illustrated wet coat weave. Moody chiaroscuro lighting: single motivated warm amber lantern key off-left against deep slate-teal rain shadows, soft rose-gold practical rim light climbing their jaws. Dark out-of-focus awning post silhouetting the left 12% foreground edge. Flat hand-drawn 2D gouache raindrop splashes bouncing off the umbrella canopy. Live-action depth of field, fine painterly grain.",
+      "sockets": {
+        "ref_image_size": "match",
+        "frame0_guide": "04_renders/act_01/nodeA_out/frame0_S01.png",
+        "ref_image_0": "02_assets/CHAR_A_clean.png",
+        "ref_image_1": "02_assets/CHAR_B_clean.png",
+        "ref_image_2": "02_assets/LOC_1_plate.png",
+        "ref_image_3": "02_assets/PROP_1.png",
+        "ref_video_0": "02_assets/CHAR_A_sheet_clip1.mp4",
+        "ref_video_audio_0": null,
+        "ref_video_1": "02_assets/CHAR_B_sheet_clip1.mp4",
+        "ref_video_audio_1": null,
+        "lipsync_dialogue_wav": "04_renders/act_01/nodeA_out/tts_S01.wav",
+        "controlnet_video": "03_previs/layout_S01.mp4",
+        "controlnet_mode": "layout",
+        "controlnet_strength": 0.7,
+        "controlnet_end_percent": 0.45,
+        "controlnet_guidance_scale": 1.0,
+        "use_external_refmod": false
+      },
+      "finishing_overrides": {
+        "fastderope_motion_gate": 0.05,
+        "fastderope_match_exposure": true,
+        "satsuei_bloom_threshold": 0.85,
+        "anime_cadence": false
+      },
+      "h3_prompt": {
+        "subject_definitions": "<Subject 1> (Nadia) corresponds to <Picture 1> and <Video 1>; <Subject 2> (Devon) corresponds to <Picture 2> and <Video 2>; <Subject 3> (Lantern Alley) corresponds to <Picture 3>; <Subject 4> (Bent Umbrella) corresponds to <Picture 4>.",
+        "summary": "[reference generation] A 5.17-second Painted CGI medium two-shot in <Subject 3> as <Subject 1> and <Subject 2> argue over shoulder room beneath <Subject 4>.",
+        "retention_analysis": "<Subject 1> (appears in [Shot 1]): fully_preserved - controls Nadia's facial geometry, directional oil skin brushwork, sculpted dark hair clumps, and trench coat weave from <Picture 1> and <Video 1>; ignores the white studio backdrop and greeting pose. <Subject 2> (appears in [Shot 1]): fully_preserved - controls Devon's angular painted features and matte jacket from <Picture 2> and <Video 2>; ignores the white backdrop and studio lighting. <Subject 3> (appears in [Shot 1]): fully_preserved - controls alley brick patina, wet cobblestones, and warm-amber-versus-slate-teal chiaroscuro palette from <Picture 3>; ignores static reference framing. <Subject 4> (appears in [Shot 1]): fully_preserved - controls the dark canvas umbrella canopy and single bent brass rib from <Picture 4> (detail reference only — does NOT introduce separate close-up cuts).",
+        "detailed_description": "Painterly textured 3D animation, prestige-series hybrid look, featuring grounded 24 fps sculptural performance wearing matte hand-painted oil-and-gouache textures, visible directional dry-brush strokes across skin planes and shadow falloff, crisp hand-painted specular highlights in the eyes, hair sculpted in heavy painted clumps, thick illustrated cloth weave, and fine painterly film grain. [Shot 1] Mid-action Frame 1 opens inside <Subject 3> at 50 mm (47-degree diagonal FOV), framed past a dark out-of-focus foreground awning post occupying the left 12% screen edge. <Subject 1> stands at screen x ~40%, y ~55% occupying ~60% of frame height in a worn illustrated trench coat, leaning slightly inward while gripping the weathered handle of <Subject 4> in her right hand; <Subject 2> stands immediately right at screen x ~61%, y ~54% in a rain-darkened matte jacket, shoulders hunched against the midnight downpour. Moody chiaroscuro lighting holds a single motivated warm amber lantern key off screen-left carving warm directional brushwork across their cheekbones against deep slate-teal alley shadows, with a soft rose-gold practical bounce climbing both jaws and collars. The camera executes a slow, grounded live-action dolly push-in with subtle documentary handheld breathing past the dark foreground awning post, settling cleanly into a tight medium two-shot at 4.2s and holding steady. From 0.0s to 1.2s, <Subject 1> shifts weight onto her front heel with delayed trench-coat and painted hair-clump overlap, eyeing <Subject 2>'s damp sleeve encroaching beneath the canopy. From 1.2s to 3.8s, <Subject 1> (S1) snaps her chin toward <Subject 2> with structured brows knit and speaks in a brisk, flustered youthful female voice, <d>[English] Move your shoulder or I am keeping the umbrella.</d> From 3.8s to 5.17s, <Subject 2> freezes in deadpan disbelief, pupils darting from the bent brass rib of <Subject 4> back to <Subject 1>'s narrowed eyes while rain drips steadily off his collar. HARD MEDIA SPLIT: flat, jagged hand-drawn 2D gouache raindrop splashes, tiny white impact flecks, and painterly mist curls pop across the dark umbrella canopy and cobblestones on stepped 2s timing against the smooth 24 fps 3D characters. CAST LOCK: strictly <Subject 1> and <Subject 2> in frame. HANDS LOCK: <Subject 1> keeps <Subject 4> firmly in her right hand with left hand tucked in her coat pocket; <Subject 2> keeps both hands at his sides. PROP LOCK: <Subject 4> remains intact overhead with one bent brass rib visible throughout. SCREEN-DIRECTION LOCK: <Subject 1> stays screen-left facing right and <Subject 2> stays screen-right facing left. ANATOMY LOCK: solid on-model proportions and crisp hands across every frame. LIGHT LOCK: single warm lantern key off-left and deep slate-teal shadows remain constant from Frame 1 to 5.17s.",
+        "overall_soundscape": "Steady midnight rain drumming on taut umbrella canvas, crisp cobblestone splashes, wet wool coat rustle, and Nadia's brisk flustered speech.",
+        "non_diegetic_music": "N/A"
+      },
+      "foley_prompt": "Heavy night rain drumming on a taut canvas umbrella, crisp puddle splashes, faint wool coat rustle, and a tiny metallic umbrella-rib creak."
+    }
+  ]
+}
+```
+
+## 4. Patch Mode, Boundaries & Exit Self-Check
+- **Patch Mode:** When fixing failed shots from `04_renders/act_{act:02d}/qc_verdict.json`, modify ONLY `retry_shots` while keeping all passing shots bit-identical.
+- **Never:** Modify `state.json`, read `~/.kaggle-*`, or execute Kaggle/FFmpeg commands.
+- **Verify Before Exiting:** (1) zero `@Image`/`@Video` tags anywhere; (2) zero banned negative phrasing in `frame0_prompt` or `h3_prompt`; (3) every `non_diegetic_music == "N/A"`, `foley_prompt` contains diegetic SFX only, and every spoken line ends with `.`; (4) contiguous 0-based active sockets within caps (`ref_image_0..8`, `ref_video_0..2`, `ref_audio_0..2`, total visual `<= 12`, `ref_image_size == "match"`) with exact 1-to-1 `<Picture N>`/`<Video N>`/`<Audio N>` coverage and zero orphan sockets; (5) `detailed_description` is `350–500` words with Painted-CGI style opener before `[Shot 1]`, zero `(Sx)` markers in `retention_analysis`, and all 6 positive `HARD LOCKS`; (6) `width x height` matches route (`864x480` or `1344x768`), `anime_cadence` is `false`, `fastderope_match_exposure` is `true`, and `cpp_layout` never duplicates blockout video into `ref_video_*` without `use_external_refmod: true`.

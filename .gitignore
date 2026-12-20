@@ -1,0 +1,26 @@
+# Local Python & Node tool environments
+.venv/
+.tools/
+.tmp_repos/
+__pycache__/
+*.py[cod]
+
+# Compiled local binaries (rebuilt via run_studio.py / g++)
+cpp_engine/rasterizer
+
+# Secrets & Kaggle credentials (never commit)
+.env
+.env.*
+kaggle.json
+access_token
+*.token
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Scratch test outputs
+preview_test_outputs/
