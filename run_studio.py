@@ -1456,7 +1456,7 @@ def cmd_init(args: argparse.Namespace) -> None:
         out_ref = pdir / "01_bible" / "ref_analysis"
         out_ref.mkdir(parents=True, exist_ok=True)
         # Strictly read-only `decompose --lang en` per AGENTS.md
-        run_cmd([str(VENV_REA_VIDEO), "--lang", "en", "decompose", str(ref_path), "-o", str(out_ref)], dry_run=args.dry_run)
+        run_cmd([str(VENV_REA_VIDEO), "decompose", str(ref_path), "-o", str(out_ref), "--lang", "en"], dry_run=args.dry_run)
 
     pack_path = build_neon_prompt_1_bible(pdir, state)
     print(f"\n[OK] Project '{args.slug}' initialized.")

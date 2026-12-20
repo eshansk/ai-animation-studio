@@ -31,9 +31,10 @@ done
 FFMPEG_DIR=".agents/skills/ffmpeg-skill"
 if [ -d "$FFMPEG_DIR" ]; then
   echo "[2/5] Pruning repo bloat inside $FFMPEG_DIR..."
-  for item in .claude .github .agents .codex-plugin .cursor-plugin benchmarks demos docs tests examples .git; do
+  for item in .claude .github .agents .codex-plugin .cursor-plugin benchmarks demos docs tests examples .git site AGENTS.md skills assets brand evals fuzz .clusterfuzzlite bin changelog.d CHANGELOG.md README.ja.md README.md CONTRIBUTING.md CODE_OF_CONDUCT.md PRIVACY.md SECURITY.md gemini-extension.json glama.json server.json .snyk .npmignore; do
     rm -rf "$FFMPEG_DIR/$item"
   done
+  rm -f ".agents/skills/story-maintenance/scripts/story.js"
   echo "      [OK] $FFMPEG_DIR size is now: $(du -sh "$FFMPEG_DIR" | cut -f1)"
 else
   echo "[2/5] [SKIP] $FFMPEG_DIR not found."

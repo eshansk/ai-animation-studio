@@ -24,3 +24,10 @@ Thumbs.db
 
 # Scratch test outputs
 preview_test_outputs/
+
+# Heavy local project renders & voice references (never commit)
+projects/*/03_previs/*.mp4
+projects/*/04_renders/
+projects/*/05_final_cut/*.mp4
+projects/*/05_final_cut/shorts/
+assets/voices/*.wav

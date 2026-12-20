@@ -50,12 +50,12 @@ Invoke tools ONLY with these verified workspace paths and hard safety overrides:
   - Ignore missing `~/.claude/youtube/voice.md`. Delegate hook formulas (`hooks.json`), title linting, and 20–55 s Shorts rules directly to these skills.
 - **Continuity Checker (`story-maintenance`):**
   - Canonical binary: `.tools/story-cli/node_modules/.bin/story check <project_story_dir> [--strict] [--json]` (do NOT use bundled `story.js`).
-  - **Layout Rule:** `story check` requires a `schema-version: 2` tree (`story.md`, `characters/`, `scenes/`, `continuity/`, `plot/timeline.md`) — NEVER run it on flat `master_bible.md`; run ONLY on the `.story/` mirror scaffolded by `run_studio.py manifest`.
+  - **Layout Rule:** `story check` requires a `schema-version: 2` tree (`story.md`, `characters/`, `worldbuilding/locations/`, `chapters/`, `scenes/`, `continuity/`, `plot/timeline.md`) — NEVER run it on flat `master_bible.md`; run `story reindex` before `story check --strict --json` ONLY on the `.story/` mirror scaffolded by `run_studio.py manifest`.
 - **Reference Analysis (`rea-video`) — READ-ONLY OVERRIDE:**
-  - Command: `.venv/bin/rea-video --lang en <decompose|summary|stems|probe> ...`
+  - Command: `.venv/bin/rea-video decompose <video> -o <out_dir> --lang en` (or `summary` / `stems` / `probe`; `--lang en` after subcommand per `rea-video/SKILL.md`).
   - **STRICTLY FORBIDDEN:** `capsule*`, `remake-run` (billed API), `ChatCut`, `doubao`, and `seedance-2.5` defaults inside `rea-video/SKILL.md`.
 - **Visual QC (`watch`) — OFFLINE-ONLY OVERRIDE:**
-  - Command: ALWAYS pass `--engine local --no-whisper`.
+  - Command: `.venv/bin/python3 .agents/skills/watch/scripts/watch.py <video> --engine local --no-whisper` (full path prevents collision with Linux `/usr/bin/watch`).
   - **STRICTLY FORBIDDEN:** Configuring `GEMINI_API_KEY` / `GROQ` / `OPENAI` cloud keys, uploading studio renders to cloud APIs, or downloading the 1.5 GB WhisperX venv.
 - **Camera & Film Backbone (`shot-director`, `ai-film-backbone`):**
   - `shot-director` is authoritative for all camera moves and lens rationale; ignore its `depth-renderer.md`, `still-to-film`, Blender, and non-H3 model names (Sora/Veo/Kling/Runway/Seedance/Hailuo).

@@ -37,8 +37,9 @@ mkdir -p \
   cpp_engine \
   audio_engine \
   kaggle_templates/workflows \
-  kaggle_templates/nodeA_job \
-  kaggle_templates/nodeB_job \
+  kaggle_templates/nodeA_prep \
+  kaggle_templates/nodeA_audio \
+  kaggle_templates/nodeB_video \
   assets/voices \
   assets/sfx_music_fallback \
   projects \
@@ -315,6 +316,13 @@ description: On-demand YouTube retention, hook/thumbnail craft, and serialized s
 Read files under `references/claude-youtube/` and `references/drama-skills/` strictly when refining hooks, thumbnail pairings, or serialized conflict arcs. Ignore any non-English automation scripts.
 EOF
 echo "      [OK] Installed reference playbooks -> .agents/skills/story-yt-playbooks/"
+
+# ------------------------------------------------------------------------------
+# 6z. Run Studio Sanitizer (Prune Skill Bloat & Replace Legacy Refs)
+# ------------------------------------------------------------------------------
+if [ -x "$STUDIO_ROOT/sanitize_skills.sh" ]; then
+  "$STUDIO_ROOT/sanitize_skills.sh"
+fi
 
 # ------------------------------------------------------------------------------
 # 7. Audit 1-Level Discovery & Antigravity 20,000-Token Customization Budget

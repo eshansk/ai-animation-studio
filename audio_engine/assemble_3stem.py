@@ -604,11 +604,17 @@ def build_3stem_audio_master(
 
             if item.get("foley_wav"):
                 f_path = resolve_media_path(item["foley_wav"], project_dir, studio_root)
-                pre_pad = min(jl, trim_in, g_start)
+                if trim_in == 0.0 and jl > 0.0:
+                    j_shift = min(jl * 0.5, g_start)
+                    pre_pad = 0.0
+                    f_start_src = 0.0
+                    f_place_sec = g_start - j_shift
+                else:
+                    pre_pad = min(jl, trim_in, g_start)
+                    f_start_src = trim_in - pre_pad
+                    f_place_sec = g_start - pre_pad
                 post_pad = min(jl, max(0.0, tot_dur - g_end))
-                f_start_src = trim_in - pre_pad
                 f_dur = shot_len + pre_pad + post_pad
-                f_place_sec = g_start - pre_pad
                 f_pcm = decode_audio_to_f32(
                     f_path,
                     sample_rate=sr,

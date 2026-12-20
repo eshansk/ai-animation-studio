@@ -24,5 +24,5 @@ description: Pure planning delta for action (fights, chases, sci-fi/fantasy comb
 ## 5. Audio Direction & Manifest Event Schema
 - **TTS Tone:** Breathless, urgent, low-growl or shouted callouts (`Chatterbox` exaggeration `0.65–0.85`). Keep combat lines ultra-short (3–6 words max).
 - **Foley Palette:** Concrete footfalls, sharp cloth snaps, metallic blade rings, spark crackles, concussive air-burst whooshes, gritty knee slides.
-- **BGM & Impact Cues:** Driving hybrid-orchestral / dark-synth-percussion continuous score. Tag every major clash, landing, or explosion in `shot_manifest.json` -> `audio_events`:
+- **BGM & Impact Cues:** Driving hybrid-orchestral / dark-synth-percussion continuous score (`-9 dB` sidechain duck under speech). Tag every major clash, landing, or explosion in `shot_manifest.json` -> `audio_events`:
   `{"type": "impact_frame", "time_sec": 2.6, "duration_sec": 0.3}` (applies `+2..3 dB` low-end transient accent + subtle `0.15–0.25 s` J/L cut overlap in `assemble_3stem.py`).
