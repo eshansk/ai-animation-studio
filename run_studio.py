@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -374,8 +375,197 @@ def resolve_kernel_id_for_node(kernel_dir: Path, node: str, failover_to_a: bool)
             slug_part = kid.split("/", 1)[1]
             rewritten = dict(meta)
             rewritten["id"] = f"{node_a_owner}/{slug_part}"
+            if isinstance(meta.get("dataset_sources"), list):
+                rewritten["dataset_sources"] = [
+                    f"{node_a_owner}/studio-active-job" if str(ds).endswith("/studio-active-job") else ds
+                    for ds in meta["dataset_sources"]
+                ]
             return rewritten["id"], rewritten
     return kid, meta
+
+
+def resolve_kaggle_owner_for_node(node: str) -> str:
+    """Read target Kaggle owner username from `kaggle_templates/` metadata without touching `~/.kaggle-*` secrets."""
+    node_upper = node.upper()
+    candidates = (
+        [KAGGLE_TEMPLATES_DIR / "nodeA_prep" / "kernel-metadata.json", KAGGLE_TEMPLATES_DIR / "nodeA_audio" / "kernel-metadata.json"]
+        if node_upper == "A"
+        else [KAGGLE_TEMPLATES_DIR / "nodeB_video" / "kernel-metadata.json"]
+    )
+    for mp in candidates:
+        if mp.exists():
+            kid = str(read_json(mp).get("id", ""))
+            if "/" in kid:
+                return kid.split("/", 1)[0]
+    return f"REPLACE_NODE{node_upper}_USERNAME"
+
+
+def wait_for_kaggle_dataset_ready(
+    kbin: str,
+    dataset_slug: str,
+    env: dict[str, str],
+    *,
+    timeout_sec: int = 120,
+    poll_sec: float = 3.0,
+) -> None:
+    """Poll `kaggle datasets status` until Kaggle finishes indexing the uploaded revision (exits immediately when ready)."""
+    deadline = time.time() + max(0, int(timeout_sec))
+    while time.time() < deadline:
+        res = subprocess.run(
+            [kbin, "datasets", "status", dataset_slug],
+            env=env or None,
+            text=True,
+            capture_output=True,
+        )
+        out = (res.stdout + " " + res.stderr).strip().lower()
+        if res.returncode == 0 and "ready" in out:
+            print(f"[KAGGLE] Dataset {dataset_slug} indexed and ready.")
+            return
+        if "error" in out and "not found" not in out:
+            raise RuntimeError(f"Kaggle dataset {dataset_slug} entered error state: {res.stdout.strip()} {res.stderr.strip()}")
+        time.sleep(poll_sec)
+    print(f"[WARN] Timed out waiting for `{dataset_slug}` status == ready after {timeout_sec}s; proceeding to kernel push.")
+
+
+def stage_and_push_kaggle_job_dataset(
+    node: str,
+    pdir: Path,
+    *,
+    stage_kind: str,
+    job_path: Path,
+    act: int | None = None,
+    dry_run: bool = False,
+) -> str:
+    """
+    Package ONLY the active job JSON, required manifests, ComfyUI workflows, and exact stage-needed
+    media files into private `{owner}/studio-active-job` before `kaggle kernels push`.
+    """
+    owner = resolve_kaggle_owner_for_node(node)
+    dataset_slug = f"{owner}/studio-active-job"
+    env = {} if dry_run else build_kaggle_env(node)
+    kbin = str(VENV_KAGGLE) if dry_run else kaggle_bin()
+
+    tmp_ds = Path(tempfile.mkdtemp(prefix="kaggle_job_ds_"))
+    try:
+        ds_root = tmp_ds / "ds"
+        ds_root.mkdir(parents=True)
+        write_json(
+            ds_root / "dataset-metadata.json",
+            {
+                "title": "studio-active-job",
+                "id": dataset_slug,
+                "licenses": [{"name": "CC0-1.0"}],
+                "isPrivate": True,
+            },
+        )
+        job_data = read_json(job_path)
+        shutil.copy2(job_path, ds_root / job_path.name)
+        wf_src = KAGGLE_TEMPLATES_DIR / "workflows"
+        if wf_src.exists():
+            shutil.copytree(wf_src, ds_root / "workflows", dirs_exist_ok=True)
+
+        for rel in ("01_bible/shot_manifest.json", "02_assets/asset_manifest.json"):
+            fp = pdir / rel
+            if fp.exists():
+                shutil.copy2(fp, ds_root / fp.name)
+        if act is not None:
+            pp = pdir / "01_bible" / f"prompts_act_{act:02d}.json"
+            if pp.exists():
+                shutil.copy2(pp, ds_root / pp.name)
+
+        def _copy_media_dir(src: Path, dst_name: str, exts: tuple[str, ...]) -> None:
+            if not src.exists():
+                return
+            dst = ds_root / dst_name
+            dst.mkdir(parents=True, exist_ok=True)
+            for f in src.iterdir():
+                if f.is_file() and f.suffix.lower() in exts:
+                    shutil.copy2(f, dst / f.name)
+
+        def _stage_rel_file(rel_str: str, fallback_dir: str) -> None:
+            src = pdir / rel_str
+            if not src.exists():
+                src = STUDIO_ROOT / rel_str
+            if not src.exists() or not src.is_file():
+                return
+            dst_dir = ds_root / fallback_dir
+            dst_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst_dir / src.name)
+
+        # Stage strictly required media per stage (avoids uploading unused Acts or 100+ MB unused MP4s!)
+        if stage_kind in ("assets_nodeA", "assets_nodeB", "nodeA"):
+            # Image-only from 02_assets/ (Stage-1 & Node-A prep NEVER read .mp4 character sheets!)
+            _copy_media_dir(pdir / "02_assets", "02_assets", (".png", ".jpg", ".jpeg", ".webp"))
+        if stage_kind == "nodeA":
+            _copy_media_dir(STUDIO_ROOT / "assets" / "voices", "voices", (".wav", ".flac", ".txt"))
+        if stage_kind == "nodeB" and act is not None:
+            pp = pdir / "01_bible" / f"prompts_act_{act:02d}.json"
+            active_ids = set(job_data.get("shot_ids", []))
+            if pp.exists():
+                for ps in read_json(pp).get("shots", []):
+                    if active_ids and ps.get("shot_id") not in active_ids:
+                        continue
+                    sock = ps.get("sockets", {})
+                    for k, val in sock.items():
+                        if not isinstance(val, str) or k in ("ref_image_size", "controlnet_mode"):
+                            continue
+                        if val.startswith("02_assets/"):
+                            _stage_rel_file(val, "02_assets")
+                        elif val.startswith("03_previs/"):
+                            _stage_rel_file(val, "03_previs")
+                        elif "/nodeA_out/" in val:
+                            _stage_rel_file(val, "nodeA_out")
+                        else:
+                            _stage_rel_file(val, "02_assets")
+                    pred_sid = ps.get("context_chain_from")
+                    if pred_sid:
+                        for cand_act in (act, act - 1):
+                            if cand_act < 1:
+                                continue
+                            cand_mp4 = pdir / "04_renders" / f"act_{cand_act:02d}" / "nodeB_out" / f"{pred_sid}_take1.mp4"
+                            if cand_mp4.exists():
+                                nb_dst = ds_root / "nodeB_out"
+                                nb_dst.mkdir(parents=True, exist_ok=True)
+                                shutil.copy2(cand_mp4, nb_dst / cand_mp4.name)
+                                break
+        if stage_kind == "audio":
+            renders_dst = ds_root / "renders"
+            renders_dst.mkdir(parents=True, exist_ok=True)
+            for segs in job_data.get("approved_videos", {}).values():
+                for seg in segs:
+                    vpath = pdir / str(seg.get("file", ""))
+                    if vpath.exists():
+                        shutil.copy2(vpath, renders_dst / vpath.name)
+
+        staged_files = [f for f in ds_root.rglob("*") if f.is_file()]
+        staged_mb = sum(f.stat().st_size for f in staged_files) / (1024 * 1024)
+        print(f"[KAGGLE Node {node.upper()}] Staging private dataset {dataset_slug} ({len(staged_files)} files, {staged_mb:.1f} MB)...")
+        if dry_run:
+            print(f"[DRY-RUN] {kbin} datasets version -p {ds_root} -r zip -m 'stage:{stage_kind}' && status poll")
+            return dataset_slug
+        if owner.startswith("REPLACE_"):
+            raise ValueError(
+                f"Kaggle username placeholder '{owner}' still set in kaggle_templates/*/kernel-metadata.json! "
+                "Replace REPLACE_NODEA_USERNAME / REPLACE_NODEB_USERNAME with your real Kaggle usernames before --push."
+            )
+
+        ver_res = subprocess.run(
+            [kbin, "datasets", "version", "-p", str(ds_root), "-r", "zip", "-m", f"stage:{stage_kind}"],
+            env=env or None,
+            text=True,
+            capture_output=True,
+        )
+        if ver_res.returncode != 0:
+            err_msg = (ver_res.stderr or ver_res.stdout).strip()
+            print(f"[INFO] `datasets version` returned {ver_res.returncode} ({err_msg}); creating private dataset {dataset_slug}...")
+            run_cmd([kbin, "datasets", "create", "-p", str(ds_root), "-r", "zip"], env=env or None, dry_run=False)
+        else:
+            print(ver_res.stdout.strip())
+        timeout_sec = int(os.environ.get("STUDIO_KAGGLE_SYNC_TIMEOUT_SEC", "120"))
+        wait_for_kaggle_dataset_ready(kbin, dataset_slug, env, timeout_sec=timeout_sec)
+        return dataset_slug
+    finally:
+        shutil.rmtree(tmp_ds, ignore_errors=True)
 
 
 def dispatch_kaggle_kernel(
@@ -1555,6 +1745,10 @@ def cmd_assets(args: argparse.Namespace) -> None:
     kernel_dir = KAGGLE_TEMPLATES_DIR / ("nodeA_prep" if node_req == "A" else "nodeB_video")
     for flag, action in ((args.push, "push"), (args.poll, "poll"), (args.pull, "pull")):
         if flag:
+            if action == "push" and not getattr(args, "no_stage_dataset", False):
+                stage_and_push_kaggle_job_dataset(
+                    node_exec, pdir, stage_kind=f"assets_node{node_req}", job_path=job_path, dry_run=args.dry_run
+                )
             dispatch_kaggle_kernel(
                 node_exec, kernel_dir, action=action, out_dir=pdir / "02_assets",
                 failover_to_a=is_failover, dry_run=args.dry_run,
@@ -1716,6 +1910,10 @@ def cmd_render(args: argparse.Namespace) -> None:
         out_dir = pdir / "04_renders" / "audio"
         for flag, action in ((args.push, "push"), (args.poll, "poll"), (args.pull, "pull")):
             if flag:
+                if action == "push" and not getattr(args, "no_stage_dataset", False):
+                    stage_and_push_kaggle_job_dataset(
+                        "A", pdir, stage_kind="audio", job_path=job_path, dry_run=args.dry_run
+                    )
                 dispatch_kaggle_kernel("A", kernel_dir, action=action, out_dir=out_dir, dry_run=args.dry_run)
         if not (args.push or args.poll or args.pull):
             print(f"[OK] Wrote full-film Phase-4 audio job manifest: {job_path.relative_to(STUDIO_ROOT)}")
@@ -1773,6 +1971,10 @@ def cmd_render(args: argparse.Namespace) -> None:
     out_dir = act_dir / ("nodeA_out" if args.stage == "nodeA" else "nodeB_out")
     for flag, action in ((args.push, "push"), (args.poll, "poll"), (args.pull, "pull")):
         if flag:
+            if action == "push" and not getattr(args, "no_stage_dataset", False):
+                stage_and_push_kaggle_job_dataset(
+                    node, pdir, stage_kind=args.stage, job_path=job_path, act=args.act, dry_run=args.dry_run
+                )
             dispatch_kaggle_kernel(
                 node, kernel_dir, action=action, out_dir=out_dir,
                 failover_to_a=is_failover, dry_run=args.dry_run,
@@ -1965,6 +2167,11 @@ def cmd_doctor(_args: argparse.Namespace) -> None:
         ("agy CLI", bool(shutil.which(AGY_BIN))),
         ("Node A config dir (~/.kaggle-nodeA)", (Path.home() / ".kaggle-nodeA").exists()),
         ("Node B config dir (~/.kaggle-nodeB)", (Path.home() / ".kaggle-nodeB").exists()),
+        ("cpp_engine/rasterizer.cpp (Drop 2A)", (CPP_DIR / "rasterizer.cpp").exists()),
+        ("audio_engine/assemble_3stem.py (Drop 2B)", (AUDIO_DIR / "assemble_3stem.py").exists()),
+        ("kaggle_templates/nodeA_prep/nodeA_prep.ipynb (Drop 3A)", (KAGGLE_TEMPLATES_DIR / "nodeA_prep" / "nodeA_prep.ipynb").exists()),
+        ("kaggle_templates/nodeA_audio/nodeA_audio.ipynb (Drop 3B)", (KAGGLE_TEMPLATES_DIR / "nodeA_audio" / "nodeA_audio.ipynb").exists()),
+        ("kaggle_templates/nodeB_video/nodeB_video.ipynb (Drop 3C)", (KAGGLE_TEMPLATES_DIR / "nodeB_video" / "nodeB_video.ipynb").exists()),
     ]
     for label, ok in checks:
         print(f"  [{'OK' if ok else 'MISS':4s}] {label}")
@@ -2015,6 +2222,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_as.add_argument("--push", action="store_true")
     p_as.add_argument("--poll", action="store_true")
     p_as.add_argument("--pull", action="store_true")
+    p_as.add_argument("--no-stage-dataset", action="store_true", help="Skip uploading studio-active-job dataset before push")
     p_as.add_argument("--dry-run", action="store_true")
     p_as.set_defaults(func=cmd_assets)
 
@@ -2041,6 +2249,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rn.add_argument("--push", action="store_true")
     p_rn.add_argument("--poll", action="store_true")
     p_rn.add_argument("--pull", action="store_true")
+    p_rn.add_argument("--no-stage-dataset", action="store_true", help="Skip uploading studio-active-job dataset before push")
     p_rn.add_argument("--dry-run", action="store_true")
     p_rn.set_defaults(func=cmd_render)
 

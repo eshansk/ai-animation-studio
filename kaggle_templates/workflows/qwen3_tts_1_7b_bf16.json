@@ -1,0 +1,51 @@
+{
+  "1": {
+    "class_type": "LoadAudio",
+    "inputs": {
+      "audio": "char_a.wav"
+    }
+  },
+  "2": {
+    "class_type": "FB_Qwen3TTSVoiceClonePrompt",
+    "inputs": {
+      "ref_audio": [
+        "1",
+        0
+      ],
+      "ref_text": "",
+      "model_choice": "1.7B",
+      "device": "cuda",
+      "precision": "bf16",
+      "attention": "auto",
+      "x_vector_only": true,
+      "unload_model_after_generate": false
+    }
+  },
+  "3": {
+    "class_type": "FB_Qwen3TTSVoiceClone",
+    "inputs": {
+      "target_text": "DIALOGUE_TEXT_PLACEHOLDER.",
+      "model_choice": "1.7B",
+      "device": "cuda",
+      "precision": "bf16",
+      "language": "English",
+      "voice_clone_prompt": [
+        "2",
+        0
+      ],
+      "seed": 42,
+      "attention": "auto",
+      "unload_model_after_generate": false
+    }
+  },
+  "4": {
+    "class_type": "SaveAudio",
+    "inputs": {
+      "audio": [
+        "3",
+        0
+      ],
+      "filename_prefix": "tts_S01_line0"
+    }
+  }
+}

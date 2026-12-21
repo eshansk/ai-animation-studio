@@ -1,0 +1,18 @@
+{
+  "id": "REPLACE_NODEB_USERNAME/studio-nodeb-video",
+  "title": "studio-nodeb-video",
+  "code_file": "nodeB_video.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "REPLACE_NODEB_USERNAME/studio-video-h3-weights",
+    "REPLACE_NODEB_USERNAME/studio-active-job"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
