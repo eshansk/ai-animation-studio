@@ -31,7 +31,7 @@ studio-prep-audio-weights/
 3. **Optional Local `hf_cache/` Symlink + Race-Free `HunyuanDependenciesLoader` Barrier:** Pre-populates `/tmp/huggingface/hub/` from `studio-prep-audio-weights/hf_cache/` when present (saves **~30–60 s** of SigLIP2/CLAP downloads), and synchronizes GPU 0's first `HunyuanDependenciesLoader` load before GPU 1 steals Foley (even on short-film BGM or `skip_bgm: true`) so two processes never race on the HF cache.
 4. **Parallel GPU 0 (Foley) || GPU 1 (ACE-Step 1.5 BGM -> Dynamic Work-Stealing):** GPU 1 generates `bgm_master.wav` ONCE (~45–90 s), calls `/free`, and immediately joins GPU 0 draining remaining Foley shots (**~45% faster** overall, bit-identical seeds!).
 5. **Resident Hot-VRAM Execution (`force_offload=False`) + `--fp32-vae` Turing Guard:** Keeps HunyuanVideo-Foley FP8/FP16 (<8 GB VRAM) resident across all shots while `--fp32-vae` eliminates Turing `VAEDecodeAudio` half-precision crashes.
-6. **Exact `audio_trim_in_sec` Leading Alignment + `+0.25 s` J/L Tail + Silent-Stem Guard.**
+6. **Exact `audio_trim_in_sec` Leading Alignment + `+0.25 s` J/L Tail + Silent-Stem Guard + Stem-4 12.0 s Location Room-Tone Loops (`ambience_{LOC_ID}.wav`, ~20 s/location, zero extra weights!).**
 
 ## Realistic Kaggle 2× T4 Wall-Clock Budget (Full 2–5 Minute Film)
 - **Cold Boot + Overlapped 4-vCPU Pre-Splicing:** **~1.5–2.5 min** (both GPUs start rendering the instant servers come online).

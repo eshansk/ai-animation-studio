@@ -49,6 +49,8 @@ HOOKS_JSON = SKILLS_DIR / "yt-script" / "hooks.json"
 TITLE_PY = SKILLS_DIR / "yt-package" / "title.py"
 YT_PACKAGE_SKILL_MD = SKILLS_DIR / "yt-package" / "SKILL.md"
 YT_SHORTS_SKILL_MD = SKILLS_DIR / "yt-shorts" / "SKILL.md"
+SHOT_DIRECTOR_SKILL_MD = SKILLS_DIR / "shot-director" / "SKILL.md"
+WEB_SKILL_DIR = STUDIO_ROOT / "web_gemini_skill" / "studio-showrunner-director"
 PROBE_PY = SKILLS_DIR / "ffmpeg-skill" / "scripts" / "probe.py"
 FFMPEG_CONTRACT_PY = SKILLS_DIR / "ffmpeg-skill" / "scripts" / "_contract.py"
 PLAYBOOK_MD = SKILLS_DIR / "story-yt-playbooks" / "references" / "short-drama-craft.md"
@@ -61,7 +63,13 @@ VALID_ROUTES = ("A", "B", "hybrid")
 VALID_FRAMES = {124, 158, 175, 209}
 VALID_PREVIS_MODES = {"closeup_acting", "cpp_layout", "cpp_choreo_dump"}
 VALID_CONTROLNET_MODES = {"layout", "depth", "canny"}
-VALID_AUDIO_EVENTS = {"punchline_drop", "impact_frame"}
+VALID_AUDIO_EVENTS = {"punchline_drop", "impact_frame", "muffle_drop"}
+VALID_SHOT_FUNCTIONS = {"standard", "insert_hands_feet", "pillow_shot"}
+VALID_TRANSITION_TYPES = {"hard_cut", "amber_flash", "dip_black", "dissolve"}
+VALID_ROOM_ACOUSTICS = {"exterior_rain", "small_room", "hallway", "exterior_open", "dry"}
+VALID_CHATTERBOX_TURBO_TAGS = {
+    "clear throat", "sigh", "shush", "cough", "groan", "sniff", "gasp", "chuckle", "laugh",
+}
 VALID_STANDIN_COLORS = {"ORANGE", "BLUE", "BLACK", "WHITE", "RED", "PURPLE", "GREEN", "PINK"}
 VALID_STANDIN_ROLES = {"character", "crowd", "trigger_extra", "prop"}
 VALID_CROP_FOCUS = {"center", "left", "right"}
@@ -114,6 +122,7 @@ AGENT_MODELS = {
 REQUIRED_RULE_FILES = (
     "visual-style-painted-cgi.md",
     "production-continuity.md",
+    "cinematic-scene-craft.md",
     "youtube-retention.md",
     "genre-romcom.md",
     "genre-action.md",
@@ -668,6 +677,7 @@ def build_neon_prompt_1_bible(pdir: Path, state: dict[str, Any]) -> Path:
 
     visual_rule = read_text_safe(RULES_DIR / "visual-style-painted-cgi.md")
     continuity_rule = read_text_safe(RULES_DIR / "production-continuity.md")
+    cinematic_rule_txt = read_text_safe(RULES_DIR / "cinematic-scene-craft.md")
     retention_rule = read_text_safe(RULES_DIR / "youtube-retention.md")
     genre_rule = read_text_safe(RULES_DIR / f"genre-{genre}.md")
     playbook = read_text_safe(PLAYBOOK_MD)
@@ -704,6 +714,9 @@ Save your complete reply as `projects/{slug}/01_bible/master_bible.md`.
 ### 2. Production Continuity & Stage-1 Asset Bible
 {continuity_rule}
 
+### 2B. Cinematic Scene Craft (Painted CGI × *A Silent Voice* Staging, Transitions & Sound)
+{cinematic_rule_txt}
+
 ### 3. YouTube 2–5 Minute Retention Plan
 {retention_rule}
 
@@ -726,9 +739,9 @@ Save your complete reply as `projects/{slug}/01_bible/master_bible.md`.
 1. `## LOGLINE & RETENTION ARC` (0:00–0:15 hook, 0:15–0:35 turn, 30–45 s pattern interrupts, information asymmetry clue, climax + 2–4 s twist button).
 2. `## HOOKS` (Draft exactly **5 opening hooks** using **5 distinct formulas** from `yt-script/hooks.json` above, formatted as `- [Formula Name] Hook text...` so our local `hookscore.py` can score them automatically).
 3. `## PACKAGING` (Draft Title + Thumbnail pairs strictly following `yt-package` rules above, formatted as `- TITLE: ...` and `- THUMB: ...` so our local `title.py` can lint them automatically).
-4. `## STAGE-1 ASSET BIBLE` (Assign exact stable Asset IDs: `CHAR_A`, `CHAR_B`, ... with positive Painted-CGI surface descriptions, distinct silhouettes, genre secondary sheet, and recurring altered states; `CROWD_SHEET` if crowds appear; `LOC_1`, `LOC_2`, ... with explicit 3-Value Planes; `PROP_1`, `PROP_2`, ... with Act-1 plant & payoff ledger).
-5. `## ACT-BY-ACT BEAT SHEET & SHOT LIST` (~1 minute per Act, ~10–12 shots/Act, ~5.17 s default beat length; mark spoken lines ending with `.`, NEVER combine doorway entrance + speech in one shot, avoid 1 mm near-contact hover beats, flag 2D-FX shots, comedy `punchline_drop` / action `impact_frame` beats, and 2–3 self-contained `20–55 s` Shorts sequences per `yt-shorts`).
-6. `## BGM & SOUND DESIGN BRIEF` (Single continuous full-film score mood, BPM, key, plus Foley palette).
+4. `## STAGE-1 ASSET BIBLE` (Assign exact stable Asset IDs: `CHAR_A`, `CHAR_B`, ... with positive Painted-CGI surface descriptions, distinct silhouettes, genre secondary sheet, and recurring altered states; `CROWD_SHEET` if crowds appear; `LOC_1`, `LOC_2`, ... with explicit 3-Value Planes, 12 s `ambience_prompt`, and `room_acoustic`; `PROP_1`, `PROP_2`, ... with Act-1 plant & payoff ledger).
+5. `## ACT-BY-ACT BEAT SHEET & SHOT LIST` (Include an **Act-to-Act `#HEX` Color Script**, ~1 minute per Act, ~10–12 shots/Act, ~5.17 s default beat length; mix `standard`, `insert_hands_feet`, and `pillow_shot` beats; mark `transition_out` (`hard_cut`/`amber_flash`/`dip_black`/`dissolve`), spoken lines ending with `.`, NEVER combine doorway entrance + speech in one shot, avoid 1 mm near-contact hover beats, flag 2D-FX shots, `punchline_drop` / `impact_frame` / `muffle_drop` beats, and 2–3 self-contained `20–55 s` Shorts sequences per `yt-shorts`).
+6. `## BGM & SOUND DESIGN BRIEF` (Single continuous full-film instrumental score — e.g., close-mic felt upright piano, BPM, key — plus tactile micro-Foley & location room-tone ambience palette).
 """
     out_path = pdir / "01_bible" / "NEON_PROMPT_1_BIBLE.txt"
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -749,7 +762,12 @@ def build_neon_prompt_2_act(pdir: Path, act: int) -> Path:
 
     visual_rule = read_text_safe(RULES_DIR / "visual-style-painted-cgi.md")
     continuity_rule = read_text_safe(RULES_DIR / "production-continuity.md")
+    cinematic_rule_txt = read_text_safe(RULES_DIR / "cinematic-scene-craft.md")
     genre_rule = read_text_safe(RULES_DIR / f"genre-{genre}.md")
+    shot_dir_guidance = read_skill_guidance(
+        SHOT_DIRECTOR_SKILL_MD,
+        "Follow `.agents/skills/shot-director`: specify shot size, angle/height, lens & focus, one purposeful camera move, holds, and screen direction.",
+    )
 
     asset_lines = [
         f"- Characters: {', '.join(c['id'] + ' (' + c['name'] + ', ' + c['standin_color'] + ')' for c in am['characters'])}",
@@ -766,15 +784,19 @@ def build_neon_prompt_2_act(pdir: Path, act: int) -> Path:
         ev_str = ", ".join(f"{e['type']}@{e['time_sec']}s({e['duration_sec']}s)" for e in s.get("audio_events", [])) or "None"
         crowd_str = f"crowd={s.get('has_crowd', False)}, trigger={s.get('trigger_extra_role') or 'None'}"
         chain_str = f" | ChainFrom: {s['context_chain_from']}" if s.get("context_chain_from") else ""
+        fn_str = s.get("shot_function", "standard")
+        tr = s.get("transition_out") or {"type": "hard_cut", "duration_sec": 0.0}
+        tr_str = f"{tr.get('type', 'hard_cut')}({tr.get('duration_sec', 0.0)}s)"
+        hex_str = f" | ColorScript: {s['color_script_hex']}" if s.get("color_script_hex") else ""
         shot_rows.append(
-            f"- **{s['shot_id']}** | {s['frames']}f ({s['duration_sec']}s, eff {s['effective_duration_sec']}s){chain_str} | "
+            f"- **{s['shot_id']}** [{fn_str}] | {s['frames']}f ({s['duration_sec']}s, eff {s['effective_duration_sec']}s){chain_str} | "
             f"{s['route']} | {s['previs_mode']} | {s['lens_mm']}mm ({s['fov_deg']}°) | "
-            f"Loc: {s['location_id']} | Cast: {','.join(s['character_ids'])} ({states_str}) | "
+            f"Loc: {s['location_id']}{hex_str} | Cast: {','.join(s['character_ids']) or 'None'} ({states_str}) | "
             f"Props: {','.join(s['prop_ids']) or 'None'} | {crowd_str} | 2D FX: {s['has_2d_fx']} | "
-            f"AudioEvents: {ev_str} | Camera: {s['camera_move']} | Dialogue: {dl}"
+            f"AudioEvents: {ev_str} | TransOut: {tr_str} | Camera: {s['camera_move']} | Dialogue: {dl}"
         )
 
-    pack = f"""# WEB GEMINI 4 NEON (HIGH) — PROMPT 2: ACT {act:02d} 12-BLOCK DIRECTING BRIEF
+    pack = f"""# WEB GEMINI 4 NEON (HIGH) — PROMPT 2: ACT {act:02d} 13-BLOCK DIRECTING BRIEF
 # Project: {slug} | Genre: {genre} | Act {act:02d} ({len(act_shots)} shots)
 
 Write PURE CREATIVE MARKDOWN ONLY (zero JSON, zero ComfyUI sockets).
@@ -790,26 +812,33 @@ Save your complete reply as `projects/{slug}/01_bible/act_{act:02d}_notes.md`.
 ### 1. Visual Style (Positive-Only Painted CGI & HARD MEDIA SPLIT)
 {visual_rule}
 
-### 2. Continuity & 12-Block Directing Layout
+### 2. Continuity & Stage-1 Asset Rules
 {continuity_rule}
 
 ### 3. Genre Profile ({genre})
 {genre_rule}
 
+### 4. Cinematic Scene Craft (Painted CGI × *A Silent Voice* Staging, Transitions & Sound)
+{cinematic_rule_txt}
+
+### 5. Authoritative Camera Grammar (`shot-director/SKILL.md`)
+{shot_dir_guidance}
+
 ## REQUIRED FORMAT PER SHOT (`## SHOT SXX`)
-For EVERY shot listed above, output all 12 directing blocks cleanly using positive-only visual language, ending EVERY spoken dialogue line with `.`, and NEVER requesting background music inside the shot (`DIEGETIC AUDIO (NO MUSIC)`):
+For EVERY shot listed above, output all **13 directing blocks** cleanly using positive-only visual language, ending EVERY spoken dialogue line with `.`, and NEVER requesting background music inside the shot (`DIEGETIC AUDIO (NO MUSIC)`):
 1. `SCENE CONTEXT`
-2. `REFERENCE ROLES` (State what each Asset ID **controls AND ignores**; include altered state PNGs, `CROWD_SHEET`, and `PREVIS_SXX` for `cpp_layout`/`cpp_choreo_dump` shots)
+2. `REFERENCE ROLES` (State what each Asset ID **controls AND ignores**; include altered state PNGs, `CROWD_SHEET`, and `PREVIS_SXX`; honor Face-Ref-Free Insert & Pillow-Shot locks!)
 3. `LOCATION MAP`
-4. `MID-ACTION FIRST FRAME` (exact screen `x/y %` + subject scale)
+4. `MID-ACTION FIRST FRAME` (exact screen `x/y %` + subject scale + `#HEX` Color Script binding)
 5. `FORMAT & DURATION`
 6. `OPTICS`
 7. `CAMERA` (exact start -> end -> what stays fixed, honoring the manifest's `shot-director` move)
-8. `ACTION TIMING` (second-by-second beats + staged reaction order + `punchline_drop`/`impact_frame` timing)
+8. `ACTION TIMING` (second-by-second beats + staged reaction order + `punchline_drop`/`impact_frame`/`muffle_drop` timing)
 9. `STYLE & 2D FX` (positive Painted-CGI brushwork + `HARD MEDIA SPLIT` if `has_2d_fx: true`)
 10. `PHYSICS`
-11. `SINGLE-KEY LIGHTING`
-12. `DIEGETIC AUDIO (NO MUSIC)` + **`HARD LOCKS`** (`CAST LOCK`, `HANDS LOCK`, `PROP LOCK`, `SCREEN-DIRECTION LOCK`, `ANATOMY LOCK`, `LIGHT LOCK`).
+11. `SINGLE-KEY LIGHTING` (motivated warm key `#HEX`, chiaroscuro shadow `#HEX`, colored rim `#HEX`, foreground silhouettes)
+12. `DIEGETIC AUDIO (NO MUSIC)` + **`HARD LOCKS`** (`CAST LOCK`, `HANDS LOCK`, `PROP LOCK`, `SCREEN-DIRECTION LOCK`, `ANATOMY LOCK`, `LIGHT LOCK`)
+13. `TRANSITION OUT` (`hard_cut`, `amber_flash`, `dip_black`, `dissolve`, graphic `match_cut` handoff, or `j_cut`/`l_cut` audio bridge).
 """
     out_path = pdir / "01_bible" / f"NEON_PROMPT_2_ACT_{act:02d}.txt"
     out_path.write_text(pack.lstrip("\n"), encoding="utf-8")
@@ -1131,11 +1160,16 @@ def validate_manifests(sm: dict[str, Any], am: dict[str, Any], expected_route_po
     for l in am.get("locations", []):
         if l.get("plate_prompt"):
             _check_no_banned_negatives(l["plate_prompt"], f"{l['id']}.plate_prompt", errors)
+        if l.get("room_acoustic") is not None and l.get("room_acoustic") not in VALID_ROOM_ACOUSTICS:
+            errors.append(f"asset_manifest: {l['id']}.room_acoustic '{l.get('room_acoustic')}' not in {sorted(VALID_ROOM_ACOUSTICS)}")
     for p in am.get("props", []):
         if p.get("prompt"):
             _check_no_banned_negatives(p["prompt"], f"{p['id']}.prompt", errors)
 
     tot_eff = 0.0
+    dissolve_overlap_sum = 0.0
+    prev_shot_dissolve_dur = 0.0
+    shots_list = sm.get("shots", [])
     seen_shots: set[str] = set()
     acts_seen: set[int] = set()
     shorts_durs: dict[str, float] = {}
@@ -1143,7 +1177,7 @@ def validate_manifests(sm: dict[str, Any], am: dict[str, Any], expected_route_po
     prev_sg: str | None = None
     needs_crowd = False
 
-    for s in sm.get("shots", []):
+    for s_idx, s in enumerate(shots_list):
         sid = s.get("shot_id", "?")
         if sid in seen_shots:
             errors.append(f"Duplicate shot_id: {sid}")
@@ -1207,11 +1241,24 @@ def validate_manifests(sm: dict[str, Any], am: dict[str, Any], expected_route_po
         for d in s.get("dialogue", []):
             if d.get("speaker") not in char_map or d.get("speaker") not in voice_ids:
                 errors.append(f"{sid}: dialogue speaker '{d.get('speaker')}' missing from characters/voice_map")
-            if not str(d.get("text", "")).endswith("."):
+            d_txt = str(d.get("text", ""))
+            if not d_txt.endswith("."):
                 errors.append(f"{sid}: spoken line must end with '.' -> {d.get('text')!r}")
+            for btag in re.findall(r"\[([^\]]+)\]", d_txt):
+                if btag.strip().lower() not in VALID_CHATTERBOX_TURBO_TAGS:
+                    errors.append(
+                        f"{sid}: unsupported bracket tag '[{btag}]' in dialogue text "
+                        f"(allowed Chatterbox-Turbo tags: {sorted(VALID_CHATTERBOX_TURBO_TAGS)})"
+                    )
+                elif genre == "drama":
+                    errors.append(
+                        f"{sid}: Chatterbox-Turbo tag '[{btag}]' is only supported on romcom/action (drama uses Qwen3-TTS bf16)"
+                    )
             st_t, en_t = d.get("start_sec", -1), d.get("end_sec", -1)
             if not (0.0 <= st_t < en_t <= eff):
                 errors.append(f"{sid}: dialogue timing [{st_t}, {en_t}] outside [0.0, {eff}]")
+            elif prev_shot_dissolve_dur > 0.0 and float(st_t) < prev_shot_dissolve_dur - 1e-3:
+                errors.append(f"{sid}: dialogue starts at {st_t}s inside incoming {prev_shot_dissolve_dur}s dissolve overlap head")
 
         for ev in s.get("audio_events", []):
             if ev.get("type") not in VALID_AUDIO_EVENTS:
@@ -1219,6 +1266,36 @@ def validate_manifests(sm: dict[str, Any], am: dict[str, Any], expected_route_po
             t0, dur = ev.get("time_sec", -1), ev.get("duration_sec", -1)
             if t0 < 0.0 or dur <= 0.0 or round(t0 + dur, 4) > eff:
                 errors.append(f"{sid}: audio_event [{t0}, +{dur}] outside [0.0, {eff}]")
+
+        sfunc = s.get("shot_function")
+        if sfunc is not None:
+            if sfunc not in VALID_SHOT_FUNCTIONS:
+                errors.append(f"{sid}: invalid shot_function '{sfunc}' (allowed: {sorted(VALID_SHOT_FUNCTIONS)})")
+            elif sfunc == "pillow_shot" and (cids or s.get("dialogue")):
+                errors.append(f"{sid}: pillow_shot must have character_ids=[] and dialogue=[]")
+
+        prev_shot_dissolve_dur = 0.0
+        tr_out = s.get("transition_out")
+        if tr_out is not None:
+            tr_type = tr_out.get("type")
+            tr_dur = float(tr_out.get("duration_sec", 0.0))
+            if tr_type not in VALID_TRANSITION_TYPES:
+                errors.append(f"{sid}: invalid transition_out.type '{tr_type}'")
+            elif tr_type == "hard_cut" and tr_dur != 0.0:
+                errors.append(f"{sid}: hard_cut transition_out.duration_sec must be 0.0")
+            elif tr_type in ("amber_flash", "dip_black") and not (0.15 <= tr_dur <= 0.80):
+                errors.append(f"{sid}: {tr_type} transition_out.duration_sec {tr_dur} outside 0.15..0.80s")
+            elif tr_type == "dissolve":
+                if s_idx == len(shots_list) - 1:
+                    errors.append(f"{sid}: final shot cannot use transition_out.type='dissolve'")
+                elif not (0.25 <= tr_dur <= 0.60):
+                    errors.append(f"{sid}: dissolve transition_out.duration_sec {tr_dur} outside 0.25..0.60s")
+                else:
+                    dissolve_overlap_sum += tr_dur
+                    prev_shot_dissolve_dur = tr_dur
+                    for d in s.get("dialogue", []):
+                        if float(d.get("end_sec", 0.0)) > eff - tr_dur + 1e-3:
+                            errors.append(f"{sid}: dialogue ends inside final {tr_dur}s dissolve overlap tail")
 
         exp_takes = 3 if s.get("major_fx_or_stunt") else 2
         if s.get("takes_count") != exp_takes:
@@ -1234,7 +1311,12 @@ def validate_manifests(sm: dict[str, Any], am: dict[str, Any], expected_route_po
                 sg_str = str(sg)
                 if sg_str in shorts_closed:
                     errors.append(f"{sid}: shorts_group '{sg_str}' is non-contiguous (must span consecutive shots)")
-                shorts_durs[sg_str] = round(shorts_durs.get(sg_str, 0.0) + eff, 2)
+                prev_dis = 0.0
+                if prev_sg == sg_str and s_idx > 0:
+                    ptr = shots_list[s_idx - 1].get("transition_out") or {}
+                    if ptr.get("type") == "dissolve":
+                        prev_dis = float(ptr.get("duration_sec", 0.0))
+                shorts_durs[sg_str] = round(shorts_durs.get(sg_str, 0.0) + eff - prev_dis, 2)
                 prev_sg = sg_str
             else:
                 prev_sg = None
@@ -1247,10 +1329,11 @@ def validate_manifests(sm: dict[str, Any], am: dict[str, Any], expected_route_po
         errors.append("asset_manifest.crowd_sheet is null but at least one shot uses crowd/trigger_extra")
 
     bgm_tot = sm.get("bgm_spec", {}).get("total_duration_sec")
-    if bgm_tot != round(tot_eff, 2):
-        errors.append(f"bgm_spec.total_duration_sec {bgm_tot} != sum(effective_duration_sec) {round(tot_eff, 2)}")
+    exp_bgm_tot = round(tot_eff - dissolve_overlap_sum, 2)
+    if bgm_tot != exp_bgm_tot:
+        errors.append(f"bgm_spec.total_duration_sec {bgm_tot} != expected {exp_bgm_tot} (effective sum {round(tot_eff, 2)} - dissolve overlaps {round(dissolve_overlap_sum, 2)})")
 
-    if tot_eff >= 20.0:
+    if exp_bgm_tot >= 20.0:
         for sg_str, sdur in shorts_durs.items():
             if not (20.0 <= sdur <= 55.0):
                 errors.append(f"shorts_group '{sg_str}' spans {sdur}s (must be 20–55s per yt-shorts)")
@@ -1371,11 +1454,14 @@ def validate_prompts_act(prompts_data: dict[str, Any], shot_map: dict[str, dict[
             errors.append(f"{sid}: sockets.ref_image_size must be 'match'")
         if float(sock.get("controlnet_guidance_scale", 1.0)) != 1.0:
             errors.append(f"{sid}: sockets.controlnet_guidance_scale must be 1.0")
+        sfunc = ms.get("shot_function") or s.get("shot_function") or "standard"
         has_dialogue = bool(ms.get("dialogue"))
-        if has_dialogue and not sock.get("lipsync_dialogue_wav"):
+        needs_oncamera_lipsync = has_dialogue and sfunc != "insert_hands_feet"
+        if needs_oncamera_lipsync and not sock.get("lipsync_dialogue_wav"):
             errors.append(f"{sid}: shot has dialogue but sockets.lipsync_dialogue_wav is null")
-        if not has_dialogue and sock.get("lipsync_dialogue_wav") is not None:
-            errors.append(f"{sid}: silent shot must set sockets.lipsync_dialogue_wav=null")
+        if not needs_oncamera_lipsync and sock.get("lipsync_dialogue_wav") is not None:
+            reason = "faceless insert_hands_feet shot" if sfunc == "insert_hands_feet" else "silent shot"
+            errors.append(f"{sid}: {reason} must set sockets.lipsync_dialogue_wav=null")
 
         if h3.get("non_diegetic_music") != "N/A":
             errors.append(f"{sid}: h3_prompt.non_diegetic_music must be 'N/A'")
@@ -1435,6 +1521,17 @@ def validate_prompts_act(prompts_data: dict[str, Any], shot_map: dict[str, dict[
             if f"ref_audio_{n - 1}" not in sock:
                 errors.append(f"{sid}: dangling tag <Audio {n}> without ref_audio_{n - 1}")
 
+        # Face-Ref-Free Insert & Pillow-Shot Lock (`cinematic-scene-craft.md` §3)
+        if sfunc == "insert_hands_feet":
+            for vk in vid_keys:
+                v_str = str(sock.get(vk, ""))
+                if "_sheet_clip1" in v_str or v_str.endswith("_sheet.mp4"):
+                    errors.append(f"{sid}: insert_hands_feet must NOT bind face-bearing clip '{v_str}' (prevents face-ref poisoning)")
+        elif sfunc == "pillow_shot":
+            for rk in img_keys + vid_keys:
+                if "CHAR_" in Path(str(sock.get(rk, ""))).name.upper():
+                    errors.append(f"{sid}: pillow_shot must NOT bind character reference '{sock[rk]}'")
+
         # ControlNet / proxy-box bleed rules per previs_mode
         pmode = ms["previs_mode"]
         if pmode == "closeup_acting":
@@ -1477,11 +1574,16 @@ def validate_prompts_act(prompts_data: dict[str, Any], shot_map: dict[str, dict[
             if lock not in dd:
                 errors.append(f"{sid}: detailed_description missing '{lock}'")
         d_lines = re.findall(r"<d>(.*?)</d>", dd, re.S)
-        if has_dialogue and not d_lines:
+        if sfunc == "insert_hands_feet" and d_lines:
+            errors.append(f"{sid}: faceless insert_hands_feet must omit <d>...</d> tags (off-screen voice mixes in post without H3 lip-sync)")
+        elif needs_oncamera_lipsync and not d_lines:
             print(f"[WARN] {sid}: shot has dialogue in manifest but no `<d>...</d>` tag found in detailed_description.")
         for d_line in d_lines:
             if not d_line.strip().endswith("."):
                 errors.append(f"{sid}: <d> dialogue line must end with '.' -> {d_line!r}")
+            for btag in re.findall(r"\[([^\]]+)\]", d_line):
+                if btag.strip().lower() in VALID_CHATTERBOX_TURBO_TAGS:
+                    errors.append(f"{sid}: strip TTS markup '[{btag}]' from <d> tag inside detailed_description (describe breath visually instead)")
 
     missing_ids = sorted(set(shot_map.keys()) - seen_ids)
     if missing_ids:
@@ -1556,13 +1658,26 @@ def validate_edit_plan_and_package(
         if not (pdir / am["bgm_wav"]).exists() and not (STUDIO_ROOT / am["bgm_wav"]).exists():
             errors.append(f"edit_plan.audio_mastering.bgm_wav missing on disk: {am['bgm_wav']}")
 
+    amb_db = am.get("ambience_gain_db")
+    if amb_db is not None and (not isinstance(amb_db, (int, float)) or not (-30.0 <= float(amb_db) <= -20.0)):
+        errors.append(f"edit_plan.audio_mastering.ambience_gain_db ({amb_db}) must be in -30.0..-20.0 dB")
+    if pdir is not None:
+        for loc_k, amb_rel in (am.get("ambience_map") or {}).items():
+            if amb_rel and not (pdir / amb_rel).exists() and not (STUDIO_ROOT / amb_rel).exists():
+                errors.append(f"edit_plan.audio_mastering.ambience_map[{loc_k}] missing on disk: {amb_rel}")
+
     cur = 0.0
+    prev_dissolve_overlap = 0.0
+    tl_list = ep.get("timeline", [])
     tl_ids: list[str] = []
-    for item in ep.get("timeline", []):
+    for idx_t, item in enumerate(tl_list):
         sid = item.get("shot_id", "?")
         tl_ids.append(sid)
-        if round(item.get("global_start_sec", -1), 3) != round(cur, 3):
-            errors.append(f"{sid}: non-contiguous global_start_sec {item.get('global_start_sec')} != {round(cur, 3)}")
+        exp_start = round(max(0.0, cur - prev_dissolve_overlap), 3)
+        if round(item.get("global_start_sec", -1), 3) != exp_start:
+            errors.append(f"{sid}: non-contiguous global_start_sec {item.get('global_start_sec')} != {exp_start}")
+        if item.get("room_acoustic") is not None and item.get("room_acoustic") not in VALID_ROOM_ACOUSTICS:
+            errors.append(f"{sid}: invalid room_acoustic '{item.get('room_acoustic')}'")
         segs = item.get("video_segments", [])
         if not segs:
             errors.append(f"{sid}: empty video_segments")
@@ -1579,6 +1694,24 @@ def validate_edit_plan_and_package(
             for key in ("dialogue_wav", "foley_wav"):
                 if item.get(key) and not (pdir / item[key]).exists():
                     errors.append(f"{sid}: missing {key} on disk: {item[key]}")
+        tr_out = item.get("transition_out")
+        prev_dissolve_overlap = 0.0
+        if tr_out is not None:
+            tr_t = tr_out.get("type")
+            tr_d = float(tr_out.get("duration_sec", 0.0))
+            if tr_t not in VALID_TRANSITION_TYPES:
+                errors.append(f"{sid}: invalid transition_out.type '{tr_t}'")
+            elif tr_t == "hard_cut" and tr_d != 0.0:
+                errors.append(f"{sid}: hard_cut transition_out.duration_sec must be 0.0")
+            elif tr_t in ("amber_flash", "dip_black") and not (0.15 <= tr_d <= 0.80):
+                errors.append(f"{sid}: {tr_t} transition_out.duration_sec {tr_d} outside 0.15..0.80s")
+            elif tr_t == "dissolve":
+                if idx_t == len(tl_list) - 1:
+                    errors.append(f"{sid}: final timeline item cannot dissolve out")
+                elif not (0.25 <= tr_d <= 0.60):
+                    errors.append(f"{sid}: dissolve duration_sec {tr_d} outside 0.25..0.60s")
+                else:
+                    prev_dissolve_overlap = tr_d
         cur = item["global_end_sec"]
     if expected_shot_order is not None and tl_ids != expected_shot_order:
         errors.append(f"edit_plan.timeline shot order {tl_ids} != shot_manifest order {expected_shot_order}")
@@ -1593,6 +1726,24 @@ def validate_edit_plan_and_package(
     for imp in ep.get("impact_frames", []):
         if imp.get("duration_sec", 0) <= 0 or not (0.0 <= imp["time_sec"] and imp["time_sec"] + imp["duration_sec"] <= tot):
             errors.append(f"impact_frame out of range: {imp}")
+    for mf in ep.get("muffle_events", []):
+        if not (0.0 <= mf["start_sec"] < mf["end_sec"] <= tot):
+            errors.append(f"muffle_event out of range: {mf}")
+        lp = mf.get("lowpass_hz", 420)
+        if not isinstance(lp, (int, float)) or not (200 <= float(lp) <= 1200):
+            errors.append(f"muffle_event lowpass_hz {lp} outside 200..1200 Hz")
+
+    ff = ep.get("film_finish")
+    if isinstance(ff, dict):
+        ht = ff.get("halation_threshold", 0.75)
+        hs = ff.get("halation_strength", 0.65)
+        gs = ff.get("grain_strength", 4)
+        if not isinstance(ht, (int, float)) or not (0.50 <= float(ht) <= 0.95):
+            errors.append(f"edit_plan.film_finish.halation_threshold ({ht}) must be in 0.50..0.95 (protects chiaroscuro shadows)")
+        if not isinstance(hs, (int, float)) or not (0.0 <= float(hs) <= 1.5):
+            errors.append(f"edit_plan.film_finish.halation_strength ({hs}) must be in 0.0..1.5")
+        if not isinstance(gs, (int, float)) or not (0.0 <= float(gs) <= 12.0):
+            errors.append(f"edit_plan.film_finish.grain_strength ({gs}) must be in 0..12")
 
     for sh in ytp.get("shorts", []):
         dur = sh["end_sec"] - sh["start_sec"]
@@ -1896,13 +2047,30 @@ def cmd_render(args: argparse.Namespace) -> None:
         if args.push and len(approved_videos) < len(sm["shots"]) and not args.dry_run:
             print(f"[WARN] Only {len(approved_videos)}/{len(sm['shots'])} shots have finalized QC renders for HunyuanVideo-Foley.")
 
+        am_path = pdir / "02_assets" / "asset_manifest.json"
+        ambience_specs: dict[str, str] = {}
+        if am_path.exists():
+            am_data = read_json(am_path)
+            used_locs = {s["location_id"] for s in sm.get("shots", [])}
+            for loc in am_data.get("locations", []):
+                lid = loc["id"]
+                if lid in used_locs and str(loc.get("ambience_prompt", "")).strip():
+                    ambience_specs[lid] = str(loc["ambience_prompt"]).strip()
+
+        bgm_norm = dict(sm["bgm_spec"])
+        if not bgm_norm.get("prompt") and bgm_norm.get("mood"):
+            bgm_norm["prompt"] = bgm_norm["mood"]
+        if not bgm_norm.get("keyscale") and bgm_norm.get("key"):
+            bgm_norm["keyscale"] = bgm_norm["key"]
+
         job_payload = {
             "project_slug": args.slug,
             "stage": "audio",
-            "bgm_spec": sm["bgm_spec"],
+            "bgm_spec": bgm_norm,
             "shot_ids": [s["shot_id"] for s in sm["shots"]],
             "foley_prompts": foley_prompts,
             "approved_videos": approved_videos,
+            "ambience_specs": ambience_specs,
         }
         job_path = pdir / "04_renders" / "audio" / "job_audio.json"
         write_json(job_path, job_payload)
@@ -2114,7 +2282,7 @@ def cmd_finalize(args: argparse.Namespace) -> None:
     state["stage"] = "finalized"
     save_state(pdir, state)
     log_decision(pdir, "project_finalized", {"master_mp4": str(master_mp4.relative_to(pdir))})
-    print(f"\n[OK] Final 3-stem master ready: {master_mp4.relative_to(STUDIO_ROOT)}")
+    print(f"\n[OK] Final cinema master ready: {master_mp4.relative_to(STUDIO_ROOT)}")
     print(f"[TIP] After your first approved '{state['genre']}' episode, run `/learn` in `agy` to store winning patterns.")
 
 
@@ -2150,7 +2318,8 @@ def cmd_doctor(_args: argparse.Namespace) -> None:
     ffmpeg_mb = _dir_size_mb(SKILLS_DIR / "ffmpeg-skill")
     checks = [
         ("AGENTS.md", (STUDIO_ROOT / "AGENTS.md").exists()),
-        ("All 6 rules in .agents/rules/", all((RULES_DIR / f).exists() for f in REQUIRED_RULE_FILES)),
+        ("All 7 rules in .agents/rules/ (incl. Drop 4A cinematic-scene-craft)", all((RULES_DIR / f).exists() for f in REQUIRED_RULE_FILES)),
+        ("Web Gemini Skill folder (web_gemini_skill/studio-showrunner-director/SKILL.md)", (WEB_SKILL_DIR / "SKILL.md").exists()),
         ("All 5 agents in .agents/agents/", all((AGENTS_DIR / f).exists() for f in AGENT_MODELS)),
         ("All 14 installed skills (SKILL.md)", skills_ok),
         (f"ffmpeg-skill pruned (<15 MB, now {ffmpeg_mb:.1f} MB)", ffmpeg_mb < 15.0),
@@ -2178,6 +2347,71 @@ def cmd_doctor(_args: argparse.Namespace) -> None:
     if FFMPEG_CONTRACT_PY.exists():
         res = subprocess.run([python_bin(), str(FFMPEG_CONTRACT_PY), "doctor"], text=True, capture_output=True)
         print(f"  [{'OK' if res.returncode == 0 else 'WARN':4s}] ffmpeg-skill/_contract.py doctor (exit {res.returncode})")
+
+
+def cmd_export_web_skill(args: argparse.Namespace) -> None:
+    """Sync live local studio rules & installed creative skills into the Dec-2026 Web Gemini Skill folder."""
+    import zipfile
+
+    WEB_SKILL_DIR.mkdir(parents=True, exist_ok=True)
+    vis = read_text_safe(RULES_DIR / "visual-style-painted-cgi.md")
+    if vis.strip():
+        (WEB_SKILL_DIR / "01-painted-cgi-visual-lock.md").write_text(strip_frontmatter(vis) + "\n", encoding="utf-8")
+    cin = read_text_safe(RULES_DIR / "cinematic-scene-craft.md")
+    if cin.strip():
+        (WEB_SKILL_DIR / "02-cinematic-scene-craft.md").write_text(strip_frontmatter(cin) + "\n", encoding="utf-8")
+    cont = read_text_safe(RULES_DIR / "production-continuity.md")
+    if cont.strip():
+        (WEB_SKILL_DIR / "03-continuity-and-13-blocks.md").write_text(strip_frontmatter(cont) + "\n", encoding="utf-8")
+
+    genre_parts = []
+    for g in VALID_GENRES:
+        gt = read_text_safe(RULES_DIR / f"genre-{g}.md")
+        if gt.strip():
+            genre_parts.append(strip_frontmatter(gt))
+    if genre_parts:
+        (WEB_SKILL_DIR / "04-genre-profiles.md").write_text("\n\n---\n\n".join(genre_parts) + "\n", encoding="utf-8")
+
+    sd = read_skill_guidance(SHOT_DIRECTOR_SKILL_MD, "")
+    if sd.strip():
+        (WEB_SKILL_DIR / "05-camera-and-shot-directing.md").write_text(sd + "\n", encoding="utf-8")
+
+    yt_parts = []
+    ret = read_text_safe(RULES_DIR / "youtube-retention.md")
+    if ret.strip():
+        yt_parts.append(strip_frontmatter(ret))
+    pb = read_text_safe(PLAYBOOK_MD)
+    if pb.strip():
+        yt_parts.append("# Short-Drama Craft\n\n" + strip_frontmatter(pb))
+    hooks_txt = summarize_hook_formulas()
+    if hooks_txt.strip():
+        yt_parts.append("# Authoritative Hook Formulas (yt-script/hooks.json)\n\n" + hooks_txt)
+    yp = read_skill_guidance(YT_PACKAGE_SKILL_MD, "")
+    if yp.strip():
+        yt_parts.append("# YouTube Packaging (yt-package)\n\n" + yp)
+    ys = read_skill_guidance(YT_SHORTS_SKILL_MD, "")
+    if ys.strip():
+        yt_parts.append("# YouTube Shorts (yt-shorts)\n\n" + ys)
+    if yt_parts:
+        (WEB_SKILL_DIR / "06-youtube-retention-and-packaging.md").write_text("\n\n---\n\n".join(yt_parts) + "\n", encoding="utf-8")
+
+    for junk in list(WEB_SKILL_DIR.rglob(".DS_Store")) + list(WEB_SKILL_DIR.rglob("*.pyc")):
+        junk.unlink(missing_ok=True)
+
+    files = sorted(f for f in WEB_SKILL_DIR.iterdir() if f.is_file() and not f.name.startswith("."))
+    total_kb = sum(f.stat().st_size for f in files) / 1024.0
+    print(f"[OK] Synced Web Gemini Skill folder: {WEB_SKILL_DIR.relative_to(STUDIO_ROOT)} ({len(files)} files, {total_kb:.1f} KB)")
+
+    if args.zip:
+        if not (WEB_SKILL_DIR / "SKILL.md").exists():
+            raise FileNotFoundError(f"Cannot build Web Gemini Skill ZIP: missing {WEB_SKILL_DIR / 'SKILL.md'}")
+        zpath = WEB_SKILL_DIR.parent / f"{WEB_SKILL_DIR.name}.zip"
+        with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as zf:
+            for f in files:
+                zf.write(f, f"{WEB_SKILL_DIR.name}/{f.name}")
+        zip_kb = zpath.stat().st_size / 1024.0
+        print(f"[OK] Exported uploadable Web Gemini Skill ZIP: {zpath.relative_to(STUDIO_ROOT)} ({zip_kb:.1f} KB)")
+        print("     Upload via gemini.google.com -> Customize -> Skills -> Create -> Upload.")
 
 
 def cmd_quota(_args: argparse.Namespace) -> None:
@@ -2264,7 +2498,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ap.add_argument("slug")
     p_ap.set_defaults(func=cmd_approve_pilot)
 
-    p_fin = sub.add_parser("finalize", help="Run Subagent 05 & local 3-stem FFmpeg master + Shorts export")
+    p_fin = sub.add_parser("finalize", help="Run Subagent 05 & local 4-stem cinema FFmpeg master + Shorts export")
     p_fin.add_argument("slug")
     p_fin.add_argument("--skip-agy", action="store_true")
     p_fin.add_argument("--skip-media-check", action="store_true")
@@ -2280,6 +2514,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_qt = sub.add_parser("quota", help="Check `agy usage --json` remaining quota")
     p_qt.set_defaults(func=cmd_quota)
+
+    p_ws = sub.add_parser("export-web-skill", help="Sync live local rules & skills into web_gemini_skill/studio-showrunner-director/")
+    p_ws.add_argument("--zip", action="store_true", help="Also write uploadable studio-showrunner-director.zip")
+    p_ws.set_defaults(func=cmd_export_web_skill)
 
     return p
 

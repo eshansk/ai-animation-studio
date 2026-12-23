@@ -13,8 +13,14 @@ Pipeline:
   1. Multi-Take Video Splicing: trims each approved segment from `video_segments[]`,
      STRIPS MiniMax H3's 32 kHz video audio (`-an`, `discard_video_audio: true`),
      normalizes to exact `1920x1088` @ `24 fps` (`yuv420p`), and concatenates cleanly.
-  2. 3-Stem 48 kHz Stereo Audio Mastering:
+  1B. Cinematic Transitions & Restrained Optical Film Finish (Drop 4C, opt-in / backward-compatible):
+     - Supports `hard_cut`, zero-drift `amber_flash` (`0xFFE8C2`) & `dip_black`, and overlap-safe
+       `dissolve` (`xfade=transition=fade`) grouped into memory-safe concat runs.
+     - Optional `film_finish` (`halation_threshold >= 0.50` protecting deep chiaroscuro shadows
+       + subtle luma-only 35 mm film grain; zero subtitles).
+  2. 4-Stem 48 kHz Stereo Cinema Audio Mastering (fully backward-compatible with 3-stem plans):
      - Stem 1 (Dialogue): sample-locked at `global_start_sec` honoring `audio_trim_in_sec`,
+       optional per-shot deterministic `afir` convolution room reverb (`room_acoustic`),
        80 Hz HPF (`dialogue_hpf_hz`), two-pass loudnorm to `-16.0 LUFS`.
      - Stem 2 (Foley): sample-locked with smooth `jl_overlap_sec` J/L cut overlap,
        gain `-6..-10 dB` (`foley_gain_db`), plus click-free cosine-enveloped `+2..3 dB`
@@ -23,8 +29,11 @@ Pipeline:
        `-22.0 LUFS` base bed, sidechain-ducked under dialogue by genre `bgm_duck_db`
        (`-10` romcom / `-9` action / `-8` drama), plus click-free cosine-ramped
        dead-silence `punchline_drops`.
-     - Master Bus: exact-length unattenuated 3-stem sum (`amix=normalize=0`) -> two-pass
-       broadcast `loudnorm` to `-14.0 LUFS`, `-1.0 dBTP` true peak, 48 kHz stereo AAC 192k.
+     - Stem 4 (Location Ambience, optional via `ambience_map`): seamless crossfade-looped 12 s
+       room-tone bed across contiguous same-location runs, leveled to `ambience_gain_db` (`-26 LUFS`).
+     - Master Bus: exact-length unattenuated 3/4-stem sum (`amix=normalize=0`) -> optional
+       cosine-enveloped `muffle_events` low-pass shutout (`420 Hz`) -> two-pass broadcast
+       `loudnorm` to `-14.0 LUFS`, `-1.0 dBTP` true peak, 48 kHz stereo AAC 192k.
   3. Final Master Mux: `{slug}_master.mp4` (`1920x1088`, 24 fps, H.264 + AAC 48 kHz stereo, `+faststart`).
   4. Vertical 9:16 Shorts Export: cuts each clip in `youtube_package.json -> shorts[]` to
      `1080x1920` honoring `crop_focus` (`"center" | "left" | "right"`).
@@ -36,6 +45,7 @@ import argparse
 import array
 import json
 import math
+import random
 import re
 import shutil
 import struct
@@ -56,6 +66,22 @@ DROP_FADE_DOWN_SEC = 0.020   # 20 ms cosine ramp into punchline dead silence
 DROP_FADE_UP_SEC = 0.040     # 40 ms cosine ramp returning from punchline silence
 IMPACT_RAMP_SEC = 0.015      # 15 ms cosine attack/release on impact_frames low-end accent
 BGM_BASE_LUFS = -22.0        # Consistent open-score bed 6 dB under -16 LUFS speech before ducking
+AMBIENCE_DEFAULT_LUFS = -26.0  # Cinema room-tone floor (10 dB under -16 LUFS dialogue)
+AMBIENCE_LOOP_XFADE_SEC = 0.35 # Click-free overlap when tiling 12 s room-tone loops
+AMBIENCE_LOC_XFADE_SEC = 0.20  # Smooth crossfade across location changes
+MUFFLE_FADE_IN_SEC = 0.120     # 120 ms cosine dive into subjective low-pass shutout
+MUFFLE_FADE_OUT_SEC = 0.180    # 180 ms cosine emergence from low-pass shutout
+REVERB_TAIL_SEC = 0.35         # Trailing room-reverb decay headroom per dialogue shot
+AMBER_FLASH_HEX = "0xFFE8C2"   # Warm lantern/sunlight flash color (never bleached pure white)
+
+# Deterministic stereo IR profiles for `room_acoustic` (rt60_sec, wet_mix, damp_alpha, seed)
+ROOM_ACOUSTIC_PROFILES: dict[str, tuple[float, float, float, int]] = {
+    "dry": (0.0, 0.0, 0.0, 0),
+    "exterior_open": (0.16, 0.05, 0.55, 101),
+    "exterior_rain": (0.28, 0.09, 0.42, 202),
+    "small_room": (0.36, 0.12, 0.38, 303),
+    "hallway": (0.62, 0.16, 0.30, 404),
+}
 
 
 # ==============================================================================
@@ -362,6 +388,232 @@ def stem_peak_abs(samples: array.array) -> float:
     return max((abs(x) for x in samples), default=0.0)
 
 
+def generate_room_ir_wav(
+    room_acoustic: str,
+    out_wav: Path,
+    *,
+    sample_rate: int = DEFAULT_SR,
+    channels: int = DEFAULT_CH,
+) -> float:
+    """Generate a deterministic stereo room Impulse Response WAV for FFmpeg `afir`; returns `wet_mix`."""
+    rt60, wet_mix, damp, seed = ROOM_ACOUSTIC_PROFILES.get(room_acoustic, ROOM_ACOUSTIC_PROFILES["dry"])
+    if wet_mix <= 0.0 or rt60 <= 0.0:
+        return 0.0
+
+    n_frames = max(128, int(round(rt60 * sample_rate)))
+    ir = array.array("f", [0.0]) * (n_frames * channels)
+    rng = random.Random(seed)
+
+    # 1. Early reflections (4 discrete stereo taps between 4 ms and 28 ms)
+    early_taps = [
+        (0.0045, 0.55, 0.42),
+        (0.0110, 0.32, 0.48),
+        (0.0185, 0.36, 0.24),
+        (0.0265, 0.20, 0.28),
+    ]
+    for t_ms, g_l, g_r in early_taps:
+        idx = int(round(t_ms * sample_rate))
+        if idx < n_frames:
+            ir[idx * channels] += g_l
+            if channels > 1:
+                ir[idx * channels + 1] += g_r
+
+    # 2. Exponentially decaying stereo-decorrelated diffuse tail with 1-pole HF wall absorption
+    decay_k = math.log(1000.0) / float(max(1, n_frames))  # -60 dB at rt60
+    predelay_f = int(round(0.012 * sample_rate))
+    lp_state = [0.0] * channels
+    for f in range(predelay_f, n_frames):
+        env = math.exp(-decay_k * (f - predelay_f)) * 0.25
+        base = f * channels
+        for c in range(channels):
+            x = rng.uniform(-1.0, 1.0) * env
+            lp_state[c] = damp * x + (1.0 - damp) * lp_state[c]
+            ir[base + c] += lp_state[c]
+
+    # Remove tiny DC offset & L2-energy-normalize each channel (sum(h^2) == 1.0 -> exact 0 dB RMS with irnorm=-1!)
+    for c in range(channels):
+        mean_c = sum(ir[f * channels + c] for f in range(n_frames)) / float(n_frames)
+        energy_c = 0.0
+        for f in range(n_frames):
+            v = ir[f * channels + c] - mean_c
+            ir[f * channels + c] = v
+            energy_c += v * v
+        l2 = math.sqrt(energy_c)
+        if l2 > 1e-8:
+            inv = 1.0 / l2
+            for f in range(n_frames):
+                ir[f * channels + c] *= inv
+
+    write_wav_f32(out_wav, ir, sample_rate, channels)
+    return wet_mix
+
+
+_AFIR_NORM_ARG_CACHE: str | None = None
+
+
+def detect_afir_norm_arg(*, dry_run: bool = False) -> str:
+    """Auto-detect FFmpeg `afir` IR-normalization flag across FFmpeg 5/6 (`gtype=none`) and 7/8 (`irnorm=-1`)."""
+    global _AFIR_NORM_ARG_CACHE
+    if _AFIR_NORM_ARG_CACHE is not None:
+        return _AFIR_NORM_ARG_CACHE
+    if dry_run or not shutil.which(FFMPEG_BIN):
+        return ":gtype=none"
+    res = subprocess.run(
+        [FFMPEG_BIN, "-hide_banner", "-h", "filter=afir"],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    help_txt = (res.stdout or "") + "\n" + (res.stderr or "")
+    if re.search(r"^\s*irnorm\b", help_txt, re.M):
+        _AFIR_NORM_ARG_CACHE = ":irnorm=-1"
+    elif re.search(r"^\s*gtype\b", help_txt, re.M):
+        _AFIR_NORM_ARG_CACHE = ":gtype=none"
+    else:
+        _AFIR_NORM_ARG_CACHE = ""
+    return _AFIR_NORM_ARG_CACHE
+
+
+def apply_room_reverb_afir(
+    dry_pcm: array.array,
+    ir_wav: Path,
+    wet_mix: float,
+    tmp_dir: Path,
+    tag: str,
+    *,
+    sample_rate: int = DEFAULT_SR,
+    channels: int = DEFAULT_CH,
+    dry_run: bool = False,
+) -> array.array:
+    """Convolve dialogue clip with unit-L2 room IR via FFmpeg `afir` and blend dry + wet in float32 PCM."""
+    in_wav = tmp_dir / f"rev_in_{tag}.wav"
+    out_wav = tmp_dir / f"rev_out_{tag}.wav"
+    tail_frames = int(round(REVERB_TAIL_SEC * sample_rate))
+    padded = array.array("f", dry_pcm)
+    padded.extend([0.0] * (tail_frames * channels))
+    if not dry_run:
+        write_wav_f32(in_wav, padded, sample_rate, channels)
+
+    norm_arg = detect_afir_norm_arg(dry_run=dry_run)
+    fc = f"[0:a][1:a]afir=dry=1.0:wet=1.0{norm_arg}[wet]"
+    try:
+        run_ffmpeg(
+            [
+                "-loglevel", "error",
+                "-i", str(in_wav),
+                "-i", str(ir_wav),
+                "-filter_complex", fc,
+                "-map", "[wet]",
+                "-ar", str(sample_rate), "-ac", str(channels),
+                "-c:a", "pcm_f32le",
+                str(out_wav),
+            ],
+            dry_run=dry_run,
+        )
+        if dry_run:
+            return padded
+        wet_pcm = decode_audio_to_f32(
+            out_wav, sample_rate=sample_rate, channels=channels,
+            start_sec=0.0, duration_sec=None, fade_in_sec=0.0, fade_out_sec=EDGE_FADE_SEC,
+        )
+        n_copy = min(len(padded), len(wet_pcm))
+        for k in range(n_copy):
+            padded[k] += wet_pcm[k] * wet_mix
+        apply_edge_fades_pcm(
+            padded, sample_rate=sample_rate, channels=channels,
+            fade_in_sec=0.0, fade_out_sec=EDGE_FADE_SEC,
+        )
+        return padded
+    finally:
+        if not dry_run:
+            in_wav.unlink(missing_ok=True)
+            out_wav.unlink(missing_ok=True)
+
+
+def tile_ambience_seamless_pcm(
+    loop_pcm: array.array,
+    target_frames: int,
+    *,
+    sample_rate: int = DEFAULT_SR,
+    channels: int = DEFAULT_CH,
+    xfade_sec: float = AMBIENCE_LOOP_XFADE_SEC,
+) -> array.array:
+    """Seamlessly tile a 12 s room-tone clip across `target_frames` with cosine crossfaded loop seams."""
+    src_frames = len(loop_pcm) // channels
+    if target_frames <= 0 or src_frames == 0:
+        return array.array("f", [0.0]) * max(0, target_frames * channels)
+    if src_frames >= target_frames:
+        return array.array("f", loop_pcm[: target_frames * channels])
+
+    xf = min(src_frames // 4, max(1, int(round(xfade_sec * sample_rate))))
+    stride = max(1, src_frames - xf)
+    out = array.array("f", [0.0]) * (target_frames * channels)
+
+    pos = 0
+    first_tile = True
+    while pos < target_frames:
+        rem = target_frames - pos
+        chunk = min(src_frames, rem)
+        for i in range(chunk):
+            if not first_tile and i < xf:
+                g = math.sin(0.5 * math.pi * (i / float(xf)))
+            elif (pos + src_frames < target_frames) and i >= stride:
+                u = (i - stride) / float(max(1, src_frames - stride))
+                g = math.cos(0.5 * math.pi * u)
+            else:
+                g = 1.0
+            s_base = i * channels
+            d_base = (pos + i) * channels
+            for c in range(channels):
+                out[d_base + c] += loop_pcm[s_base + c] * g
+        pos += stride
+        first_tile = False
+    return out
+
+
+def apply_muffle_events_pcm(
+    dry_pcm: array.array,
+    muffled_by_hz: dict[int, array.array],
+    events: list[dict[str, Any]],
+    *,
+    sample_rate: int = DEFAULT_SR,
+    channels: int = DEFAULT_CH,
+) -> None:
+    """Crossfade click-free cosine-enveloped low-pass shutouts (`muffle_events`) into `dry_pcm` in place."""
+    total_frames = len(dry_pcm) // channels
+    if total_frames == 0 or not events:
+        return
+    for ev in events:
+        s_sec = max(0.0, float(ev["start_sec"]))
+        e_sec = float(ev["end_sec"])
+        if e_sec <= s_sec:
+            continue
+        hz = max(200, min(1200, int(round(float(ev.get("lowpass_hz", 420))))))
+        muf_pcm = muffled_by_hz.get(hz)
+        if muf_pcm is None:
+            continue
+        avail_frames = min(total_frames, len(muf_pcm) // channels)
+        f_start = max(0, int(round(s_sec * sample_rate)))
+        f_end = min(avail_frames, int(round(e_sec * sample_rate)))
+        span = f_end - f_start
+        if span <= 0:
+            continue
+        fi = min(span // 3, max(1, int(round(MUFFLE_FADE_IN_SEC * sample_rate))))
+        fo = min(span // 3, max(1, int(round(MUFFLE_FADE_OUT_SEC * sample_rate))))
+
+        for idx_f in range(span):
+            if idx_f < fi:
+                env = 0.5 * (1.0 - math.cos(math.pi * (idx_f / float(fi))))
+            elif idx_f >= span - fo:
+                env = 0.5 * (1.0 - math.cos(math.pi * ((span - idx_f) / float(fo))))
+            else:
+                env = 1.0
+            base = (f_start + idx_f) * channels
+            inv_env = 1.0 - env
+            for c in range(channels):
+                dry_pcm[base + c] = dry_pcm[base + c] * inv_env + muf_pcm[base + c] * env
+
+
 # ==============================================================================
 # 3. FFmpeg Loudness (True Two-Pass `loudnorm`) & Studio DSP
 # ==============================================================================
@@ -467,6 +719,36 @@ def sidechain_ratio_for_duck_db(bgm_duck_db: float) -> float:
 # ==============================================================================
 # 4. Core Assembly Stages (Video Splice -> 3-Stem Audio -> Master Mux -> Shorts)
 # ==============================================================================
+def build_film_finish_filtergraph(film_finish: dict[str, Any]) -> str | None:
+    """Build restrained Painted-CGI optical halation (protecting chiaroscuro shadows) + luma-only 35 mm grain."""
+    if not isinstance(film_finish, dict) or not film_finish.get("enabled", False):
+        return None
+    ht = max(0.50, min(0.95, float(film_finish.get("halation_threshold", 0.75))))
+    hs = max(0.0, min(1.5, float(film_finish.get("halation_strength", 0.65))))
+    grain_int = int(round(max(0.0, min(12.0, float(film_finish.get("grain_strength", 4))))))
+    if hs <= 0.0 and grain_int <= 0:
+        return None
+
+    grain_chain = f",noise=c0s={grain_int}:c0f=t+u:c1s=0:c2s=0" if grain_int > 0 else ""
+    if hs > 0.0:
+        thr = int(round(ht * 255.0))
+        denom = max(1, 255 - thr)
+        opacity = min(0.45, round(hs * 0.30, 3))
+        # Pure max/min expressions on planar RGB (`gbrp`): shadows <= thr remain literally 0 (unbleached)!
+        lut = (
+            f"lutrgb="
+            f"r='min(255,max(0,(val-{thr})*255/{denom}))':"
+            f"g='min(255,max(0,(val-{thr})*115/{denom}))':"
+            f"b='min(255,max(0,(val-{thr})*38/{denom}))'"
+        )
+        return (
+            f"[0:v]format=gbrp,split=2[base][hi];"
+            f"[hi]{lut},gblur=sigma=14[glow];"
+            f"[base][glow]blend=all_mode=screen:all_opacity={opacity:.3f},format=yuv420p{grain_chain}[v_fin]"
+        )
+    return f"[0:v]format=yuv420p{grain_chain}[v_fin]"
+
+
 def assemble_silent_video(
     plan: dict[str, Any],
     project_dir: Path,
@@ -481,9 +763,9 @@ def assemble_silent_video(
 
     width, height = parse_resolution(plan.get("resolution", "1920x1088"))
     fps = int(plan.get("fps", 24))
+    timescale = fps * 1000
     seg_dir = tmp_dir / "video_segs"
     seg_dir.mkdir(parents=True, exist_ok=True)
-    concat_entries: list[str] = []
 
     vf_norm = (
         f"fps={fps},"
@@ -492,20 +774,47 @@ def assemble_silent_video(
         f"setsar=1,format=yuv420p,setpts=PTS-STARTPTS"
     )
 
+    # 1. Build one normalized, transition-faded MP4 per shot (zero-drift amber_flash / dip_black handled per shot!)
+    shot_clips: list[tuple[Path, float, dict[str, Any]]] = []
     seg_counter = 0
-    for item in timeline:
-        sid = safe_token(item["shot_id"], f"S{seg_counter:02d}")
-        for seg_idx, seg in enumerate(item["video_segments"]):
+    for idx_t, item in enumerate(timeline):
+        sid = safe_token(item["shot_id"], f"S{idx_t:02d}")
+        segs = item["video_segments"]
+        shot_dur = round(sum(float(sg["out_sec"]) - float(sg["in_sec"]) for sg in segs), 4)
+        if shot_dur <= 0.0:
+            raise ValueError(f"{sid}: non-positive total segment duration ({shot_dur}s)")
+
+        # Compute optional zero-drift incoming/outgoing fades for `amber_flash` (`0xFFE8C2`) & `dip_black` (`black`)
+        fade_filters: list[str] = []
+        if idx_t > 0:
+            prev_tr = timeline[idx_t - 1].get("transition_out") or {}
+            prev_t = str(prev_tr.get("type", "hard_cut"))
+            prev_d = float(prev_tr.get("duration_sec", 0.0))
+            if prev_t in ("amber_flash", "dip_black") and prev_d > 0.0:
+                d_in = min(shot_dur * 0.45, prev_d * 0.5)
+                col = AMBER_FLASH_HEX if prev_t == "amber_flash" else "black"
+                fade_filters.append(f"fade=t=in:st=0:d={d_in:.4f}:color={col}")
+
+        cur_tr = item.get("transition_out") or {"type": "hard_cut", "duration_sec": 0.0}
+        cur_t = str(cur_tr.get("type", "hard_cut"))
+        cur_d = float(cur_tr.get("duration_sec", 0.0))
+        shot_dur_q = round(max(1, round(shot_dur * fps)) / float(fps), 4)
+        if cur_t in ("amber_flash", "dip_black") and cur_d > 0.0:
+            is_last = (idx_t == len(timeline) - 1)
+            d_out = min(shot_dur_q * 0.45, cur_d if is_last else cur_d * 0.5)
+            st_out = max(0.0, round(shot_dur_q - d_out, 4))
+            col = AMBER_FLASH_HEX if cur_t == "amber_flash" else "black"
+            fade_filters.append(f"fade=t=out:st={st_out:.4f}:d={d_out:.4f}:color={col}")
+
+        shot_out = seg_dir / f"shot_{idx_t:04d}_{sid}.mp4"
+        if len(segs) == 1:
+            seg = segs[0]
             src = resolve_media_path(seg["file"], project_dir, studio_root)
             in_sec = float(seg["in_sec"])
-            out_sec = float(seg["out_sec"])
-            dur = round(out_sec - in_sec, 4)
+            dur = round(float(seg["out_sec"]) - in_sec, 4)
             if dur <= 0.0:
-                raise ValueError(f"{sid} segment {seg_idx}: invalid trim [{in_sec}, {out_sec}]")
-
-            seg_out = seg_dir / f"seg_{seg_counter:04d}_{sid}_{seg_idx}.mp4"
-            seg_counter += 1
-            # Accurate frame trim + strict `-an` (discard MiniMax H3 32 kHz audio)
+                raise ValueError(f"{sid} segment 0: invalid trim [{in_sec}, {seg['out_sec']}]")
+            vf_one = vf_norm + (("," + ",".join(fade_filters)) if fade_filters else "")
             run_ffmpeg(
                 [
                     "-loglevel", "error",
@@ -513,22 +822,144 @@ def assemble_silent_video(
                     "-ss", f"{in_sec:.4f}",
                     "-t", f"{dur:.4f}",
                     "-an",
-                    "-vf", vf_norm,
+                    "-vf", vf_one,
                     "-c:v", "libx264",
                     "-crf", "16",
                     "-preset", "veryfast",
                     "-pix_fmt", "yuv420p",
-                    "-video_track_timescale", str(fps * 1000),
-                    str(seg_out),
+                    "-video_track_timescale", str(timescale),
+                    str(shot_out),
                 ],
                 dry_run=dry_run,
             )
-            escaped = str(seg_out.resolve()).replace("'", "'\\''")
-            concat_entries.append(f"file '{escaped}'")
+            seg_counter += 1
+        else:
+            sub_entries: list[str] = []
+            for seg_idx, seg in enumerate(segs):
+                src = resolve_media_path(seg["file"], project_dir, studio_root)
+                in_sec = float(seg["in_sec"])
+                out_sec = float(seg["out_sec"])
+                dur = round(out_sec - in_sec, 4)
+                if dur <= 0.0:
+                    raise ValueError(f"{sid} segment {seg_idx}: invalid trim [{in_sec}, {out_sec}]")
+                seg_out = seg_dir / f"seg_{seg_counter:04d}_{sid}_{seg_idx}.mp4"
+                seg_counter += 1
+                run_ffmpeg(
+                    [
+                        "-loglevel", "error",
+                        "-i", str(src),
+                        "-ss", f"{in_sec:.4f}",
+                        "-t", f"{dur:.4f}",
+                        "-an",
+                        "-vf", vf_norm,
+                        "-c:v", "libx264",
+                        "-crf", "16",
+                        "-preset", "veryfast",
+                        "-pix_fmt", "yuv420p",
+                        "-video_track_timescale", str(timescale),
+                        str(seg_out),
+                    ],
+                    dry_run=dry_run,
+                )
+                escaped = str(seg_out.resolve()).replace("'", "'\\''")
+                sub_entries.append(f"file '{escaped}'")
+
+            sub_list = seg_dir / f"shot_{idx_t:04d}_{sid}_concat.txt"
+            sub_list.write_text("\n".join(sub_entries) + "\n", encoding="utf-8")
+            if fade_filters:
+                run_ffmpeg(
+                    [
+                        "-loglevel", "error",
+                        "-f", "concat", "-safe", "0",
+                        "-i", str(sub_list),
+                        "-vf", ",".join(fade_filters) + ",format=yuv420p",
+                        "-c:v", "libx264",
+                        "-crf", "16",
+                        "-preset", "veryfast",
+                        "-pix_fmt", "yuv420p",
+                        "-video_track_timescale", str(timescale),
+                        "-an",
+                        str(shot_out),
+                    ],
+                    dry_run=dry_run,
+                )
+            else:
+                run_ffmpeg(
+                    [
+                        "-loglevel", "error",
+                        "-f", "concat", "-safe", "0",
+                        "-i", str(sub_list),
+                        "-c:v", "copy",
+                        "-an",
+                        str(shot_out),
+                    ],
+                    dry_run=dry_run,
+                )
+
+        shot_clips.append((shot_out, shot_dur, cur_tr))
+
+    # 2. Group contiguous `dissolve` chains into local `xfade` merges; stream-copy all non-dissolve cuts!
+    concat_entries: list[str] = []
+    i = 0
+    xfade_group_idx = 0
+    while i < len(shot_clips):
+        group = [shot_clips[i]]
+        while (
+            i < len(shot_clips) - 1
+            and str(shot_clips[i][2].get("type", "hard_cut")) == "dissolve"
+            and float(shot_clips[i][2].get("duration_sec", 0.0)) > 0.0
+        ):
+            i += 1
+            group.append(shot_clips[i])
+
+        if len(group) == 1:
+            clip_p = group[0][0]
+        else:
+            clip_p = seg_dir / f"xfade_group_{xfade_group_idx:03d}.mp4"
+            xfade_group_idx += 1
+            in_args: list[str] = []
+            fc_parts: list[str] = []
+            for gi, (gp, _gd, _gtr) in enumerate(group):
+                in_args.extend(["-i", str(gp)])
+                fc_parts.append(f"[{gi}:v]fps={fps},settb=1/{timescale},format=yuv420p,setpts=PTS-STARTPTS[xv{gi}]")
+            cur_lbl = "[xv0]"
+            # Quantize durations to exact encoded frame grid (`round(d * fps) / fps`) so xfade never overshoots EOF!
+            cum_dur = round(max(1, round(group[0][1] * fps)) / float(fps), 4)
+            for gi in range(1, len(group)):
+                g_dur_q = round(max(1, round(group[gi][1] * fps)) / float(fps), 4)
+                d_xf = float(group[gi - 1][2].get("duration_sec", 0.4))
+                d_xf = min(d_xf, max(0.05, min(cum_dur, g_dur_q) * 0.5))
+                offset = max(0.0, round(cum_dur - d_xf, 4))
+                out_lbl = f"[xf{gi}]"
+                fc_parts.append(
+                    f"{cur_lbl}[xv{gi}]xfade=transition=fade:duration={d_xf:.4f}:offset={offset:.4f}{out_lbl}"
+                )
+                cur_lbl = out_lbl
+                cum_dur = round(offset + g_dur_q, 4)
+            run_ffmpeg(
+                [
+                    "-loglevel", "error",
+                    *in_args,
+                    "-filter_complex", ";".join(fc_parts),
+                    "-map", cur_lbl,
+                    "-c:v", "libx264",
+                    "-crf", "16",
+                    "-preset", "veryfast",
+                    "-pix_fmt", "yuv420p",
+                    "-video_track_timescale", str(timescale),
+                    "-an",
+                    str(clip_p),
+                ],
+                dry_run=dry_run,
+            )
+
+        escaped = str(clip_p.resolve()).replace("'", "'\\''")
+        concat_entries.append(f"file '{escaped}'")
+        i += 1
 
     concat_list = tmp_dir / "concat_video.txt"
     concat_list.write_text("\n".join(concat_entries) + "\n", encoding="utf-8")
-    silent_video = tmp_dir / "video_master_silent.mp4"
+    spliced_video = tmp_dir / "video_master_spliced.mp4"
     run_ffmpeg(
         [
             "-loglevel", "error",
@@ -536,11 +967,35 @@ def assemble_silent_video(
             "-i", str(concat_list),
             "-c:v", "copy",
             "-an",
-            str(silent_video),
+            str(spliced_video),
         ],
         dry_run=dry_run,
     )
-    return silent_video
+
+    # 3. Optional restrained Painted-CGI Optical Film Finish (halation + luma-only 35 mm grain; ZERO subtitles!)
+    ff_graph = build_film_finish_filtergraph(plan.get("film_finish") or {})
+    if not ff_graph:
+        return spliced_video
+
+    finished_video = tmp_dir / "video_master_silent.mp4"
+    run_ffmpeg(
+        [
+            "-loglevel", "error",
+            "-i", str(spliced_video),
+            "-filter_complex", ff_graph,
+            "-map", "[v_fin]",
+            "-r", str(fps),
+            "-c:v", "libx264",
+            "-crf", "16",
+            "-preset", "fast",
+            "-pix_fmt", "yuv420p",
+            "-video_track_timescale", str(timescale),
+            "-an",
+            str(finished_video),
+        ],
+        dry_run=dry_run,
+    )
+    return finished_video
 
 
 def build_3stem_audio_master(
@@ -559,7 +1014,10 @@ def build_3stem_audio_master(
     ch = int(am.get("channels", DEFAULT_CH))
     hpf_hz = int(am.get("dialogue_hpf_hz", 80))
     dlg_lufs = float(am.get("dialogue_target_lufs", -16.0))
+    enable_reverb = bool(am.get("enable_room_reverb", False))
     foley_db = float(am.get("foley_gain_db", -8.0))
+    amb_lufs = float(am.get("ambience_gain_db", AMBIENCE_DEFAULT_LUFS))
+    amb_map: dict[str, str] = {k: v for k, v in (am.get("ambience_map") or {}).items() if v}
     bgm_duck_db = float(am.get("bgm_duck_db", -10.0))
     final_lufs = float(am.get("final_target_lufs", -14.0))
     true_peak = float(am.get("true_peak_dbtp", -1.0))
@@ -574,7 +1032,9 @@ def build_3stem_audio_master(
     bgm_leveled_wav = tmp_dir / "stem3_bgm_leveled.wav"
     bgm_ducked_wav = tmp_dir / "stem3_bgm_ducked.wav"
     bgm_final_wav = tmp_dir / "stem3_bgm_final.wav"
-    mix_pre_wav = tmp_dir / "mix_3stem_pre_master.wav"
+    amb_raw_wav = tmp_dir / "stem4_ambience_raw.wav"
+    amb_proc_wav = tmp_dir / "stem4_ambience_proc.wav"
+    mix_pre_wav = tmp_dir / "mix_pre_master.wav"
     master_wav = tmp_dir / "master_audio_48k.wav"
 
     # --- 2A. Assemble sample-locked Dialogue & Foley beds (with actual-length anti-click fades) ---
@@ -582,7 +1042,10 @@ def build_3stem_audio_master(
         dlg_bed = array.array("f", [0.0]) * (total_frames * ch)
         foley_bed = array.array("f", [0.0]) * (total_frames * ch)
 
-        for item in plan["timeline"]:
+        ir_dir = tmp_dir / "ir_presets"
+        ir_cache: dict[str, tuple[Path, float]] = {}
+
+        for idx_s, item in enumerate(plan["timeline"]):
             g_start = float(item["global_start_sec"])
             g_end = float(item["global_end_sec"])
             shot_len = max(0.01, g_end - g_start)
@@ -600,6 +1063,18 @@ def build_3stem_audio_master(
                     fade_in_sec=EDGE_FADE_SEC,
                     fade_out_sec=EDGE_FADE_SEC,
                 )
+                acoustic = str(item.get("room_acoustic") or "dry")
+                if enable_reverb and acoustic != "dry" and acoustic in ROOM_ACOUSTIC_PROFILES and stem_peak_abs(d_pcm) > 1e-6:
+                    if acoustic not in ir_cache:
+                        ir_wav = ir_dir / f"ir_{acoustic}.wav"
+                        wet_mix = generate_room_ir_wav(acoustic, ir_wav, sample_rate=sr, channels=ch)
+                        ir_cache[acoustic] = (ir_wav, wet_mix)
+                    ir_wav, wet_mix = ir_cache[acoustic]
+                    if wet_mix > 0.0:
+                        d_pcm = apply_room_reverb_afir(
+                            d_pcm, ir_wav, wet_mix, tmp_dir, f"{idx_s:03d}_{safe_token(item['shot_id'], 'S')}",
+                            sample_rate=sr, channels=ch, dry_run=False,
+                        )
                 mix_into_bed(dlg_bed, d_pcm, int(round(g_start * sr)), ch)
 
             if item.get("foley_wav"):
@@ -751,15 +1226,75 @@ def build_3stem_audio_master(
         if not dry_run:
             write_wav_f32(bgm_final_wav, array.array("f", [0.0]) * (total_frames * ch), sr, ch)
 
-    # --- 2E. Unattenuated 3-Stem Sum + Broadcast Two-Pass Loudness Master (-14 LUFS / -1 dBTP) ---
+    # --- 2D-bis. Process Stem 4: Continuous Location Room-Tone Ambience Bed (Optional) ---
+    amb_stats: dict[str, Any] = {}
+    has_stem4_ambience = False
+    if amb_map:
+        # Group contiguous timeline runs sharing the same `location_id` present in `ambience_map`
+        loc_runs: list[tuple[str, float, float]] = []
+        for item in plan["timeline"]:
+            lid = item.get("location_id")
+            if not lid or lid not in amb_map:
+                continue
+            s_t = float(item["global_start_sec"])
+            e_t = float(item["global_end_sec"])
+            if loc_runs and loc_runs[-1][0] == lid and s_t <= loc_runs[-1][2] + 0.05:
+                loc_runs[-1] = (lid, loc_runs[-1][1], max(loc_runs[-1][2], e_t))
+            else:
+                loc_runs.append((lid, s_t, e_t))
+
+        if loc_runs:
+            has_stem4_ambience = True
+            if not dry_run:
+                amb_bed = array.array("f", [0.0]) * (total_frames * ch)
+                amb_cache: dict[str, array.array] = {}
+                for r_idx, (lid, r_start, r_end) in enumerate(loc_runs):
+                    if lid not in amb_cache:
+                        a_path = resolve_media_path(amb_map[lid], project_dir, studio_root)
+                        amb_cache[lid] = decode_audio_to_f32(
+                            a_path, sample_rate=sr, channels=ch,
+                            start_sec=0.0, duration_sec=None, fade_in_sec=0.0, fade_out_sec=0.0,
+                        )
+                    pad_in = AMBIENCE_LOC_XFADE_SEC if (r_idx > 0 and r_start > 0.0) else 0.0
+                    pad_out = AMBIENCE_LOC_XFADE_SEC if (r_idx < len(loc_runs) - 1 and r_end < tot_dur) else 0.0
+                    st_f = max(0, int(round((r_start - pad_in * 0.5) * sr)))
+                    en_f = min(total_frames, int(round((r_end + pad_out * 0.5) * sr)))
+                    run_frames = max(0, en_f - st_f)
+                    tiled = tile_ambience_seamless_pcm(
+                        amb_cache[lid], run_frames, sample_rate=sr, channels=ch, xfade_sec=AMBIENCE_LOOP_XFADE_SEC
+                    )
+                    apply_edge_fades_pcm(
+                        tiled, sample_rate=sr, channels=ch,
+                        fade_in_sec=max(EDGE_FADE_SEC, pad_in),
+                        fade_out_sec=max(EDGE_FADE_SEC, pad_out),
+                    )
+                    mix_into_bed(amb_bed, tiled, st_f, ch)
+                write_wav_f32(amb_raw_wav, amb_bed, sr, ch)
+
+            amb_stats = run_two_pass_loudnorm(
+                amb_raw_wav,
+                amb_proc_wav,
+                target_i=amb_lufs,
+                target_tp=-3.0,
+                sample_rate=sr,
+                channels=ch,
+                exact_dur_sec=tot_dur,
+                dry_run=dry_run,
+            )
+
+    # --- 2E. Unattenuated 3/4-Stem Sum + Subjective `muffle_events` + Broadcast Loudness Master (-14 LUFS) ---
+    mix_inputs = ["-i", str(dlg_clean_wav), "-i", str(foley_proc_wav), "-i", str(bgm_final_wav)]
+    if has_stem4_ambience:
+        mix_inputs.extend(["-i", str(amb_proc_wav)])
+        amix_expr = f"[0:a][1:a][2:a][3:a]amix=inputs=4:duration=first:normalize=0,apad=whole_dur={tot_dur:.4f},atrim=0:{tot_dur:.4f},asetpts=PTS-STARTPTS[mix]"
+    else:
+        amix_expr = f"[0:a][1:a][2:a]amix=inputs=3:duration=first:normalize=0,apad=whole_dur={tot_dur:.4f},atrim=0:{tot_dur:.4f},asetpts=PTS-STARTPTS[mix]"
+
     run_ffmpeg(
         [
             "-loglevel", "error",
-            "-i", str(dlg_clean_wav),
-            "-i", str(foley_proc_wav),
-            "-i", str(bgm_final_wav),
-            "-filter_complex",
-            f"[0:a][1:a][2:a]amix=inputs=3:duration=first:normalize=0,apad=whole_dur={tot_dur:.4f},atrim=0:{tot_dur:.4f},asetpts=PTS-STARTPTS[mix]",
+            *mix_inputs,
+            "-filter_complex", amix_expr,
             "-map", "[mix]",
             "-ar", str(sr), "-ac", str(ch),
             "-c:a", "pcm_f32le",
@@ -767,6 +1302,30 @@ def build_3stem_audio_master(
         ],
         dry_run=dry_run,
     )
+
+    muffle_events = plan.get("muffle_events", [])
+    if muffle_events:
+        unique_hz = sorted({max(200, min(1200, int(round(float(ev.get("lowpass_hz", 420)))))) for ev in muffle_events})
+        if dry_run:
+            for hz in unique_hz:
+                run_ffmpeg(
+                    ["-i", str(mix_pre_wav), "-af", f"lowpass=f={hz}:poles=2,lowpass=f={hz}:poles=2,volume=-2.5dB", "-f", "null", "-"],
+                    dry_run=True,
+                )
+        else:
+            mix_dry_pcm = decode_audio_to_f32(
+                mix_pre_wav, sample_rate=sr, channels=ch,
+                start_sec=0.0, duration_sec=tot_dur, fade_in_sec=0.0, fade_out_sec=0.0,
+            )
+            muffled_by_hz: dict[int, array.array] = {}
+            for hz in unique_hz:
+                muffled_by_hz[hz] = decode_audio_to_f32(
+                    mix_pre_wav, sample_rate=sr, channels=ch,
+                    start_sec=0.0, duration_sec=tot_dur, fade_in_sec=0.0, fade_out_sec=0.0,
+                    extra_filters=[f"lowpass=f={hz}:poles=2", f"lowpass=f={hz}:poles=2", "volume=-2.5dB"],
+                )
+            apply_muffle_events_pcm(mix_dry_pcm, muffled_by_hz, muffle_events, sample_rate=sr, channels=ch)
+            write_wav_f32(mix_pre_wav, mix_dry_pcm, sr, ch)
 
     master_stats = run_two_pass_loudnorm(
         mix_pre_wav,
@@ -781,7 +1340,13 @@ def build_3stem_audio_master(
     return master_wav, {
         "dialogue_loudnorm": dlg_stats,
         "bgm_loudnorm": bgm_stats,
+        "ambience_loudnorm": amb_stats,
         "master_loudnorm": master_stats,
+        "cinema_audio": {
+            "room_reverb_enabled": enable_reverb,
+            "stem4_ambience_active": has_stem4_ambience,
+            "muffle_events_applied": len(muffle_events),
+        },
     }
 
 
@@ -918,7 +1483,7 @@ def export_vertical_shorts(
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="assemble_3stem.py",
-        description="Deterministic 3-stem 48 kHz studio audio master & vertical Shorts assembler",
+        description="Deterministic 3/4-stem 48 kHz studio cinema master & vertical Shorts assembler",
     )
     p.add_argument("--plan", required=True, help="Path to 05_final_cut/edit_plan.json")
     p.add_argument("--shorts", default=None, help="Optional path to 05_final_cut/youtube_package.json")
@@ -948,7 +1513,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[STEP 1/4] Splicing multi-take silent video ({len(plan.get('timeline', []))} shots, -an)...")
         silent_video = assemble_silent_video(plan, project_dir, studio_root, tmp_dir, dry_run=args.dry_run)
 
-        print("[STEP 2/4] Mastering 3-stem 48 kHz stereo audio (Dialogue -16 LUFS / Foley / Ducked BGM -> -14 LUFS)...")
+        print("[STEP 2/4] Mastering 4-stem cinema 48 kHz stereo audio (Dialogue+Reverb / Foley / BGM / Ambience -> -14 LUFS)...")
         master_wav, audio_report = build_3stem_audio_master(plan, project_dir, studio_root, tmp_dir, dry_run=args.dry_run)
 
         print(f"[STEP 3/4] Muxing final master -> {out_mp4.name}...")
@@ -979,6 +1544,7 @@ def main(argv: list[str] | None = None) -> int:
                 "resolution": plan.get("resolution"),
                 "fps": plan.get("fps"),
                 "total_duration_sec": plan.get("total_duration_sec"),
+                "film_finish": plan.get("film_finish"),
                 "audio_report": audio_report,
                 "shorts_exported": shorts_out,
             },

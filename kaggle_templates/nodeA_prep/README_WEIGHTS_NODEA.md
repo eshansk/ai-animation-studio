@@ -22,7 +22,8 @@ studio-prep-audio-weights/
 │   └── Qwen/
 │       ├── Qwen3-TTS-12Hz-1.7B-Base/                 # Qwen3-TTS-1.7B bf16 (NEVER FP8)
 │       └── Qwen3-TTS-Tokenizer-12Hz/
-└── chatterbox/                                       # Optional pre-cached ResembleAI/chatterbox snapshot (falls back to HF)
+├── chatterbox/                                       # Optional pre-cached ResembleAI/chatterbox snapshot (falls back to HF)
+└── chatterbox-turbo/                                 # Optional pre-cached ResembleAI/chatterbox-turbo snapshot (lazy-loaded ONLY for [sigh]/[chuckle]/[gasp] lines; falls back to HF)
 ```
 
 ## 6 Strictly Lossless T4 Speedups (Zero Accuracy Compromise)
@@ -31,7 +32,7 @@ studio-prep-audio-weights/
 3. **Model-Affinity Stage-1 Queues + Explicit `/free` Barrier:** Keeps `FLUX.2` on GPU 0 and `Qwen-Image 2.1` on GPU 1, calling `/free` cleanly if a GPU crosses over to steal remaining work — zero fragmented CUDA OOMs.
 4. **Speaker Embedding Caching (Both TTS Engines):** `FB_Qwen3TTSVoiceClonePrompt -> FB_Qwen3TTSVoiceClone` (`attention="auto"`) caches Qwen3-TTS speaker features in ComfyUI; Chatterbox caches `prepare_conditionals()` per `(speaker, exaggeration)`.
 5. **Dynamic GPU-1 Frame-0 Work-Stealing After TTS:** Once GPU 1 finishes Act TTS (~1.5–2 min), it releases TTS VRAM and joins GPU 0 draining remaining Frame-0 stills from a shared queue (**~35–40% faster** Act Prep, bit-identical outputs).
-6. **Low-Latency `0.25 s` History Polling.**
+6. **Low-Latency `0.25 s` History Polling, Lazy `ChatterboxTurboTTS` Tag Routing & Exact `effective_duration_sec` Chained-Shot TTS Sync.**
 
 ## Realistic Total Kaggle 2× T4 Wall-Clock Budget (Boot + Render)
 - **Stage-1 Assets (~8–12 PNGs):** ~1.5–2.0 min boot + ~3.0–5.0 min render = **~4.5–7.0 min total**.
