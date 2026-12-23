@@ -11,8 +11,8 @@ studio-video-h3-weights/
 ├── vae/
 │   ├── minimax_h3_video_vae_fp16.safetensors                # Native MiniMax H3 Video VAE (~5.2 GB; or int8_convrot)
 │   ├── minimax_h3_audio_vae_fp32.safetensors                # REQUIRED for all Ref2VA graphs (~600 MB)
-│   ├── taeh3.safetensors                                    # Optional encoder+decoder TAE-H3 for FastDerope/H3RelayHires
-│   └── sol_h3_vae.safetensors                               # Optional Sol-H3 VAE for H3RelayHires shimmer elimination
+│   ├── taeh3.safetensors                                    # Optional encoder+decoder TAE-H3 (used only if H3FastDerope requests it)
+│   └── sol_h3_vae.safetensors                               # NOT REQUIRED on 15 GB T4 (H3RelayHires bypassed in favor of ColorMatchV2 + batched RealESRGAN_x2plus)
 ├── loras/
 │   └── pika_h3_flex_ref2va_v1_bf16.safetensors              # Pika H3 Flex (Ref2VA ONLY — 1.96 GB, NEVER FL2VA LoRA, NEVER stack a 2nd turbo LoRA!)
 ├── model_patches/                                           # NEVER models/controlnet/!

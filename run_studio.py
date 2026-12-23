@@ -528,9 +528,25 @@ def stage_and_push_kaggle_job_dataset(
                             _stage_rel_file(val, "02_assets")
                     pred_sid = ps.get("context_chain_from")
                     if pred_sid:
+                        staged_pred = False
                         for cand_act in (act, act - 1):
                             if cand_act < 1:
                                 continue
+                            vp_cand = pdir / "04_renders" / f"act_{cand_act:02d}" / "qc_verdict.json"
+                            if vp_cand.exists():
+                                v_data = read_json(vp_cand)
+                                for sel_item in v_data.get("selected", []):
+                                    if sel_item.get("shot_id") == pred_sid and sel_item.get("segments"):
+                                        win_rel = sel_item["segments"][-1].get("file", "")
+                                        win_mp4 = pdir / win_rel
+                                        if win_mp4.exists():
+                                            nb_dst = ds_root / "nodeB_out"
+                                            nb_dst.mkdir(parents=True, exist_ok=True)
+                                            shutil.copy2(win_mp4, nb_dst / f"{pred_sid}_chain_src.mp4")
+                                            staged_pred = True
+                                        break
+                            if staged_pred:
+                                break
                             cand_mp4 = pdir / "04_renders" / f"act_{cand_act:02d}" / "nodeB_out" / f"{pred_sid}_take1.mp4"
                             if cand_mp4.exists():
                                 nb_dst = ds_root / "nodeB_out"

@@ -23,7 +23,6 @@ description: Pure planning delta for romcom (romantic comedy in Painted CGI). De
 - **Finishing Override:** `FastDerope` `motion_gate: 0.05` (auto-skips calm banter, cleans sudden slapstick), `Satsuei` `bloom_threshold: 0.85`.
 
 ## 5. Audio Direction & Manifest Event Schema
-- **TTS Tone:** Lively conversational acting (`Chatterbox` exaggeration `0.55–0.75` for flustered/smug banter; `0.35–0.45` for sincere beats).
+- **TTS Tone:** Lively conversational acting (`Chatterbox` exaggeration `0.55–0.75` for flustered/smug banter; `0.35–0.45` for sincere beats; may sparingly use the 9 verified `Chatterbox-Turbo` tags `[sigh]`, `[chuckle]`, `[gasp]`, etc., per `cinematic-scene-craft.md`).
 - **Foley Palette:** Rain on umbrella, cup clinks, cloth rustle, chair creaks, quick sneaker scuffs, quiet sighs.
-- **BGM & Comedy Drops:** Warm playful pizzicato / indie-strings / lo-fi-acoustic continuous score (`-10 dB` sidechain duck under speech). Tag every deadpan freeze or punchline pause in `shot_manifest.json` -> `audio_events`:
-  `{"type": "punchline_drop", "time_sec": 3.2, "duration_sec": 0.9}` (hard-mutes BGM to dead silence before snapping back on the cut).
+- **BGM, Silence & Subjective Drops:** Intimate close-mic felt upright piano with warm playful pizzicato/chamber accents (`-10 dB` sidechain duck under speech; continuous Stem-4 room-tone underneath). Tag deadpan freezes (`punchline_drop`: `{"type": "punchline_drop", "time_sec": 3.2, "duration_sec": 0.9}`) and stunned/overwhelmed emotional shutouts (`muffle_drop`: `{"type": "muffle_drop", "time_sec": 3.0, "duration_sec": 1.4}` -> 420 Hz low-pass in `assemble_3stem.py`).

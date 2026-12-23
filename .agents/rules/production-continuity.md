@@ -16,7 +16,7 @@ description: Studio continuity and staging planning rules (Stage-1 asset bible, 
 - **Video Character Sheet (Per Main Lead, `0.5 MP`, 24 fps):**
   - *Default T4 Split (Two `124f` / `5.17 s` clips):* Clip 1 = chest-up static greeting + micro-expressions (locks face & acting); Clip 2 = full-body head-to-shoes **360° clockwise orbit** at chest height with subtle in-place weight shifts (feet planted, never turning to follow camera).
   - *Single-Clip Exception (`277f` / `11.54 s` or `294f` / `12.25 s`, 1 hard cut at `4.0 s`):* Combines Clip 1 (`0–4 s`) and Clip 2 (`4–12 s`) in one pass when T4 memory permits.
-- **Locked-Off Wind-Test / State-Change Clips:** For recurring altered states (rain-soaked, disheveled, soot-stained, battle-scuffed), animate a locked-off white-void clip from the clean base image where **body, pose, hands, and expression remain statue-still** while wind/rain/debris moves ONLY hair and clothing until settled; extract the settled final frame (`CHAR_A_WET`, `CHAR_A_SCUFFED`).
+- **Locked-Off Wind-Test / State-Change Clips:** For recurring altered states (rain-soaked, disheveled, soot-stained, battle-scuffed), animate a locked-off white-void clip from the clean base image where **body, pose, hands, and expression remain statue-still** while wind/rain/debris moves ONLY hair and clothing until settled; extract the settled final frame (`CHAR_A_rain_soaked.png`, `CHAR_A_scuffed.png` matching lowercase `wind_test_states`).
 
 ## 3. C++20 Stand-In Color Legend & 2D Placement Maps
 For `cpp_layout` and `cpp_choreo_dump` shots (`cpp_engine/rasterizer.cpp`, zero Blender, zero stick skeletons):
@@ -36,9 +36,9 @@ Web Neon references inputs by **Asset ID** (`CHAR_A`, `LOC_1`, `PROP_1`, `PREVIS
 - Location Plate (`<Picture N>`) -> **Controls:** architecture, materials, painted texture, chiaroscuro palette ONLY. **Ignores:** static reference framing during camera moves.
 - Detail / Prop Insert (`<Picture N>`) -> **Controls:** grip or detail ONLY (*"Detail reference only — does NOT introduce separate close-up cuts"*).
 
-## 5. Web Neon 12-Block Directing Brief & `HARD LOCKS`
-Every Web Neon Act brief (`act_XX_notes.md`) covers these 12 creative blocks (which `03-h3-prompt-compiler` compiles into `h3-prompt-writing`'s 6-section `Ref2VA` IR):
-`SCENE CONTEXT` -> `REFERENCE ROLES` -> `LOCATION MAP` -> `MID-ACTION FIRST FRAME (x/y % + subject scale)` -> `FORMAT & DURATION` -> `OPTICS (shot-director lens rationale; e.g., ~29°/85mm tight, ~47°/50mm normal, ~63°/35mm wide, ~84°/24mm dynamic)` -> `CAMERA (shot-director move + stop point)` -> `ACTION TIMING (beat seconds + staged reaction order)` -> `STYLE & 2D FX` -> `PHYSICS` -> `SINGLE-KEY LIGHTING` -> `DIEGETIC AUDIO (NO MUSIC)` + **`HARD LOCKS`**.
+## 5. Web Neon 13-Block Directing Brief & `HARD LOCKS`
+Every Web Neon Act brief (`act_XX_notes.md`) covers these 13 creative blocks (which `03-h3-prompt-compiler` compiles into `h3-prompt-writing`'s 6-section `Ref2VA` IR):
+`SCENE CONTEXT` -> `REFERENCE ROLES` -> `LOCATION MAP` -> `MID-ACTION FIRST FRAME (x/y % + subject scale + #HEX Color Script)` -> `FORMAT & DURATION` -> `OPTICS (shot-director lens rationale; e.g., ~29°/85mm tight, ~47°/50mm normal, ~63°/35mm wide, ~84°/24mm dynamic)` -> `CAMERA (shot-director move + stop point)` -> `ACTION TIMING (beat seconds + staged reaction order)` -> `STYLE & 2D FX` -> `PHYSICS` -> `SINGLE-KEY LIGHTING` -> `DIEGETIC AUDIO (NO MUSIC)` + **`HARD LOCKS`** -> `TRANSITION OUT` (Block 13 per `cinematic-scene-craft.md`).
 
 - **Cut-Timing Rule:** Internal cuts inside one `Pika H3 Flex` clip can shift `0.2–0.3 s`; place razor-tight comedic punchlines on explicit single-shot cut boundaries trimmed locally via `ffmpeg-skill`.
 - **Mandatory `HARD LOCKS` (Folded into `detailed_description`):** `CAST LOCK` (exact headcount), `HANDS LOCK` (left/right prop ownership), `PROP LOCK` (intact state/spot), `SCREEN-DIRECTION LOCK` (travel/left-right axis), `ANATOMY LOCK` (solid on-model limbs), `LIGHT LOCK` (consistent key direction).
