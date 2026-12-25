@@ -14,7 +14,7 @@ description: Pure planning delta for drama, thriller, or sci-fi character piece 
 - **Hybrid Route (`--route hybrid`):** `route_B_hero` **~50%** (0–15s hook, `158f`/`175f` rack-focus close-ups, practical-glow ignition/reveal [budget **3 takes**], emotional climax) | `route_A_relay` **~50%** (atmospheric inserts & secondary coverage).
 
 ## 3. Stage-1 Secondary Asset & Palette Accents
-- **Secondary Sheet:** Mandatory **emotional-lighting keyframe moodboard** (showing warm tungsten key vs. cool slate shadow vs. colored practical accent sculpting the lead's face) alongside white-void turnarounds and worn hero props.
+- **Secondary Sheet:** Mandatory **3-view turnaround sheet** (`CHAR_X_turnaround.png`) + **emotional-lighting keyframe moodboard** (showing warm key vs. cool shadow vs. practical rim sculpting the lead's face) alongside clean everyday contemporary sets and hero props.
 - **Chiaroscuro Accent:** Maximum shadow sculpture (half-faces carved in dark teal/blue, single motivated light pooling across desks/floors, painted dust motes, flat 2D hand-drawn energy/smoke breaking stillness at the climax).
 
 ## 4. Camera Tendencies & Node-B Overrides

@@ -47,8 +47,8 @@ Inspect downloaded takes in `projects/{slug}/04_renders/act_{act:02d}/nodeB_out/
 - **Round-2 Merge Preservation:** When running Round 2 after retries, read the existing `04_renders/act_{act:02d}/qc_verdict.json`, preserve all Round-1 passing `selected` shots bit-identical, audit ONLY the newly rendered retry shots, merge them into `selected` sorted in `shot_manifest.json` shot order, and output `round: 2`, `all_passed: true`, `retry_shots: []` (with `"manual_review_note"` on any imperfect fallback).
 
 Evaluate every take on 6 gates:
-1. **Painted-CGI Surface & Adjacent-Shot Continuity:** Visible directional brushwork, chiaroscuro lighting consistency across cuts, zero flat-cel smear or glossy plastic skin, and clean flat 2D-over-3D FX where flagged.
-2. **Likeness & All 6 `HARD LOCKS`:** Matches Stage-1 `02_assets/` sheets and passes `CAST LOCK`, `HANDS LOCK`, `PROP LOCK`, `SCREEN-DIRECTION LOCK`, `ANATOMY LOCK`, and `LIGHT LOCK`.
+1. **Clean Scenic Painted CGI & Style Parity:** Smooth matte painterly 3D character shading, unified ~7.5-head cast proportions (zero caricature bobblehead drift), neat scenic animated backgrounds matching character finish (zero live-action photo clash, zero cheek-stroke or frayed-seam glitches), story-motivated lighting continuity across cuts, and clean flat 2D-over-3D FX where flagged.
+2. **Likeness & All Base + Custom `HARD LOCKS`:** Matches Stage-1 `02_assets/` sheets (including `_turnaround`, `_reverse`, `_detail`) and passes `CAST LOCK`, `HANDS LOCK`, `PROP LOCK`, `SCREEN-DIRECTION LOCK`, `ANATOMY LOCK`, `LIGHT LOCK`, plus any shot-specific custom locks.
 3. **Offline Lip-Sync & Motion Integrity:** Using frames extracted via `.venv/bin/python3 .agents/skills/watch/scripts/watch.py <video> --engine local --no-whisper`, verify mouth motion matches `shot_manifest.json`'s `dialogue[].start_sec..end_sec` windows on `standard` shots (clean lip motion during speech, closed mouth during silent gaps); zero black/NaN frames or severe warping. **Drop-4 Insert/Pillow Carve-Out:** On `shot_function == "insert_hands_feet"` (off-screen dialogue mixes in post with `lipsync_dialogue_wav: null`), skip mouth-motion checks and instead verify NO unwanted face intrudes into frame; on `shot_function == "pillow_shot"`, verify an unoccupied environmental frame with zero characters entering.
 4. **Stream Integrity (`probe.py --compact`):** Valid `24 fps`, `1920x1088` output, and duration within `±0.10 s` of `effective_duration_sec` (Node B trims the `22f` overlap on `context_chain_from` shots upon export).
 5. **Multi-Take Cherry-Picking & Cut Precision:** Splice the best opening from Take 1 cleanly into the sharpest reaction from Take 2 rather than failing a near-perfect shot. Minor timing trims (`<= 0.30 s`) are allowed on single-shot boundaries to tighten comedic/action cuts (note in `manual_review_note`).
@@ -75,7 +75,7 @@ Write **`projects/{slug}/04_renders/act_{act:02d}/qc_verdict.json`**:
     {
       "shot_id": "S02",
       "reason": "SCREEN-DIRECTION LOCK and PROP LOCK violation: Devon's eyeline flips screen-right and the bent umbrella rib disappears at 2.8s across both takes.",
-      "prompt_patch": "Reinforce SCREEN-DIRECTION LOCK (Devon gazes screen-left toward Nadia) and PROP LOCK in detailed_description, and anchor the bent brass rib in Frame-0 prompt.",
+      "prompt_patch": "Reinforce SCREEN-DIRECTION LOCK (Devon gazes screen-left toward Nadia) and PROP LOCK in detailed_description, and anchor the bent metal rib in Frame-0 prompt.",
       "escalate_xhigh": true
     }
   ]

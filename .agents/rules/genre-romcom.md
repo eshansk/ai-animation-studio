@@ -14,8 +14,8 @@ description: Pure planning delta for romcom (romantic comedy in Painted CGI). De
 - **Hybrid Route (`--route hybrid`):** `route_B_hero` **~45%** (0–15s hook, macro eye-contact/confession close-ups, 2D-FX blush/steam gags, final twist button) | `route_A_relay` **~55%** (OTS banter, reaction cutaways, inserts).
 
 ## 3. Stage-1 Secondary Asset & Palette Accents
-- **Secondary Sheet:** Mandatory **6-panel comedic expression sheet** per lead on pure white (`neutral`, `flustered blush`, `panicked wide-eyed`, `deadpan unimpressed`, `smug grin`, `genuine soft laugh`).
-- **Chiaroscuro Accent:** Warm amber/rose/magenta practical rim highlights for flustered/tender turns; cool steel-blue shadow shifts for deadpan rejection gags; 2D hand-drawn FX for steam curls, raindrop bursts, and tiny comedic spark flecks.
+- **Secondary Sheet:** Mandatory **3-view turnaround sheet** (`CHAR_X_turnaround.png`) + **6-panel comedic expression sheet** per lead on clean neutral off-white (`neutral`, `flustered blush`, `panicked wide-eyed`, `deadpan unimpressed`, `smug grin`, `genuine soft laugh` — 6 unmistakably distinct silhouettes).
+- **Lighting & Color Accent:** Bright natural daylight, warm interior lamps, or crisp evening rain reflections in neat scenic real-world settings; gentle warm amber/rose practical accents for flustered/tender turns and cool slate shadows for deadpan rejection gags; 2D hand-drawn FX for subtle blush cross-hatching, steam curls, raindrop bursts, and tiny comedic spark flecks.
 
 ## 4. Camera Tendencies & Node-B Overrides
 - **Camera Direction (Delegated to `.agents/skills/shot-director`):** Let `shot-director` freely choose any move and lens rationale (`cpp_engine/camera_presets.h` supports all universal cinematography primitives plus `custom_keyframes` splines). Rom-com beats typically favor deadpan slow push-ins, gentle handheld OTS drift, snappy crash zooms or whip reactions on blunders, shallow rack focuses from prop clues to blushing faces, and locked static two-shots for awkward silence.

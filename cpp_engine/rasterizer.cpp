@@ -11,6 +11,7 @@
 //   3. env_wire_{shot_id}.mp4      — Character-free Z-tested wireframe edges (ControlNet canny)
 //   4. contact_sheet_{shot_id}.png — 3x2 grid of 6 evenly spaced labeled frames (Subagent 04 QC)
 //   5. placement_map_{shot_id}.png — 2D color-dot screen map when emit_placement_map == true
+//   6. layout_frame0_{shot_id}.png — Frame-0 3D layout snapshot for Node A FLUX.2 grounding
 // =============================================================================
 
 #include "camera_presets.h"
@@ -366,6 +367,7 @@ struct OutputNames {
     std::string env_wire_mp4;
     std::string contact_sheet_png;
     std::string placement_map_png;  // empty if null
+    std::string layout_frame0_png;  // Frame-0 3D layout snapshot for Node A grounding
 };
 
 struct SceneConfig {
@@ -425,6 +427,13 @@ SceneConfig load_scene_config(const fs::path& json_path) {
         sc.outputs.placement_map_png = safe_basename(outs.at("placement_map_png").as_string(), "placement_map_" + sc.shot_id + ".png");
     } else if (sc.emit_placement_map) {
         sc.outputs.placement_map_png = "placement_map_" + sc.shot_id + ".png";
+    }
+    if (outs.has("layout_frame0_png")) {
+        if (outs.at("layout_frame0_png").is_string()) {
+            sc.outputs.layout_frame0_png = safe_basename(outs.at("layout_frame0_png").as_string(), "layout_frame0_" + sc.shot_id + ".png");
+        }
+    } else {
+        sc.outputs.layout_frame0_png = "layout_frame0_" + sc.shot_id + ".png";
     }
 
     const auto& cam = root.at("camera");
@@ -1565,6 +1574,11 @@ int main(int argc, char** argv) {
         // Save 6-panel contact sheet PNG
         const ImageRGB sheet = build_contact_sheet(sc, sample_frames, contact_tiles);
         save_png(out_dir / sc.outputs.contact_sheet_png, sheet);
+
+        // Save Frame-0 3D layout snapshot PNG (sample_frames[0] == 0)
+        if (!sc.outputs.layout_frame0_png.empty()) {
+            save_png(out_dir / sc.outputs.layout_frame0_png, contact_tiles[0]);
+        }
 
         // Save 2D color-dot placement map PNG when enabled
         if (sc.emit_placement_map && !sc.outputs.placement_map_png.empty()) {

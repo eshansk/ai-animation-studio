@@ -15,7 +15,8 @@ studio-prep-audio-weights/
 │   ├── qwen_image_2.1_vae_bf16.safetensors           # Qwen-Image 2.1 native 64-ch RGBA 16x VAE (676 MB)
 │   └── texture_fix_vae_for_qwen_image_2.1_bf16.safetensors # Optional madebyollin texture-fix VAE (auto-detected if present)
 ├── loras/
-│   ├── painted_cgi_style_flux2_klein.safetensors     # Painted CGI style LoRA (auto-bypassed cleanly if absent)
+│   ├── painted_cgi_style_flux2_klein.safetensors     # Character Painterly CGI LoRA (or `arcane_style_flux2_klein.safetensors`; applied 0.80 on CHAR_*, 0.50 on Frame-0; auto-bypassed if absent)
+│   ├── stylized_pbr_v2_flux2_klein.safetensors       # Scenic Background LoRA (or `scenic_bg_style_flux2_klein.safetensors`; applied 0.80 on LOC_*/pillow_shot, 0.45 on Frame-0 with auto-injected `PBRSty1e` trigger; auto-bypassed if absent)
 │   ├── consistency_flux2_klein.safetensors           # Optional character consistency LoRA (auto-bypassed if absent)
 │   └── qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors # Optional ONLY if using base qwen_image_2.1_int8_convrot (auto-ignored on merged turbo checkpoint)
 ├── qwen-tts/
@@ -34,9 +35,10 @@ studio-prep-audio-weights/
 5. **Dynamic GPU-1 Frame-0 Work-Stealing After TTS:** Once GPU 1 finishes Act TTS (~1.5–2 min), it releases TTS VRAM and joins GPU 0 draining remaining Frame-0 stills from a shared queue (**~35–40% faster** Act Prep, bit-identical outputs).
 6. **Low-Latency `0.25 s` History Polling, Lazy `ChatterboxTurboTTS` Tag Routing & Exact `effective_duration_sec` Chained-Shot TTS Sync.**
 
-## Realistic Total Kaggle 2× T4 Wall-Clock Budget (Boot + Render)
-- **Stage-1 Assets (~8–12 PNGs):** ~1.5–2.0 min boot + ~3.0–5.0 min render = **~4.5–7.0 min total**.
-- **Act Prep (~10–12 shots, Frame-0 + TTS):** ~2.5–3.5 min boot + ~3.5–5.0 min render (with `FluxKVCache` + GPU-1 work-stealing) = **~6.0–8.5 min total**.
-- **Silent / Frame-0-Only Retries (2–4 shots):** ~1.5–2.0 min boot + ~0.8–1.5 min dual-GPU render = **~2.3–3.5 min total**.
+## Brutally Honest Kaggle 2× T4 Wall-Clock Budget (Boot + Render, Anchored to Real Logs)
+- **DynamicVRAM + `--cache-classic` Impact:** Eliminates the ~55 s per-image model reload penalty seen under `--disable-dynamic-vram --cache-none` (cutting warm FLUX.2 Klein 9B frames from ~76 s down to ~18–30 s/GPU while keeping `free_comfy_vram()` before Qwen-Image 2.1).
+- **Stage-1 Multi-Angle Assets (~22–26 PNGs: clean + turnaround + secondary + reverse/detail plates + Qwen RGBA props & `state_gen_mode: "image"` edits):** ~3.7–4.2 min cold boot/staging + ~5.5–8.5 min dual-GPU FLUX.2 + ~3.5–6.0 min GPU-0 Qwen props/states = **~13–19 min total** (legacy ~11-asset runs: ~7–10 min).
+- **Act Prep (~10–12 shots, Dual-LoRA Frame-0 + TTS):** ~3.5–4.5 min boot + ~4.0–6.5 min render (with `FluxKVCache`, DynamicVRAM + `--cache-classic`, and GPU-1 work-stealing) = **~7.5–11.0 min total**.
+- **Silent / Frame-0-Only Retries (2–4 shots):** ~3.0–3.8 min boot + ~1.0–2.0 min render = **~4.0–5.8 min total**.
 
 > **Licensing Note:** Both `FLUX.2 Klein 9B` (FLUX Non-Commercial License) and `Qwen-Image 2.1` (Qwen Research License) are non-commercial; for commercial YouTube AdSense monetization, swap to `FLUX.2 Klein 4B` (Apache 2.0) + local `rembg`/BiRefNet alpha cutouts.

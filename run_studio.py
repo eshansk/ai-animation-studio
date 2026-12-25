@@ -67,6 +67,20 @@ VALID_AUDIO_EVENTS = {"punchline_drop", "impact_frame", "muffle_drop"}
 VALID_SHOT_FUNCTIONS = {"standard", "insert_hands_feet", "pillow_shot"}
 VALID_TRANSITION_TYPES = {"hard_cut", "amber_flash", "dip_black", "dissolve"}
 VALID_ROOM_ACOUSTICS = {"exterior_rain", "small_room", "hallway", "exterior_open", "dry"}
+VALID_STATE_GEN_MODES = {"image", "windtest"}
+VALID_ACESTEP_TIMESIGS = {"2", "3", "4", "6"}
+REQUIRED_WEB_SKILL_FILES = (
+    "SKILL.md",
+    "01-painted-cgi-visual-lock.md",
+    "02-cinematic-scene-craft.md",
+    "03-continuity-and-13-blocks.md",
+    "04-genre-profiles.md",
+    "05-camera-and-shot-directing.md",
+    "06-youtube-retention-and-packaging.md",
+    "07-image-prompt-craft.md",
+    "08-minimax-h3-video-prompt-craft.md",
+    "09-audio-and-tts-prompt-craft.md",
+)
 VALID_CHATTERBOX_TURBO_TAGS = {
     "clear throat", "sigh", "shush", "cough", "groan", "sniff", "gasp", "chuckle", "laugh",
 }
@@ -507,6 +521,16 @@ def stage_and_push_kaggle_job_dataset(
             _copy_media_dir(pdir / "02_assets", "02_assets", (".png", ".jpg", ".jpeg", ".webp"))
         if stage_kind == "nodeA":
             _copy_media_dir(STUDIO_ROOT / "assets" / "voices", "voices", (".wav", ".flac", ".txt"))
+            previs_src = pdir / "03_previs"
+            if previs_src.exists():
+                active_ids = set(job_data.get("shot_ids", []))
+                previs_dst = ds_root / "03_previs"
+                for lf in sorted(previs_src.glob("layout_frame0_*.png")):
+                    sid_stem = lf.stem.removeprefix("layout_frame0_")
+                    if active_ids and sid_stem not in active_ids:
+                        continue
+                    previs_dst.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(lf, previs_dst / lf.name)
         if stage_kind == "nodeB" and act is not None:
             pp = pdir / "01_bible" / f"prompts_act_{act:02d}.json"
             active_ids = set(job_data.get("shot_ids", []))
@@ -516,7 +540,7 @@ def stage_and_push_kaggle_job_dataset(
                         continue
                     sock = ps.get("sockets", {})
                     for k, val in sock.items():
-                        if not isinstance(val, str) or k in ("ref_image_size", "controlnet_mode"):
+                        if not isinstance(val, str) or k in ("ref_image_size", "controlnet_mode", "frame0_layout_ref"):
                             continue
                         if val.startswith("02_assets/"):
                             _stage_rel_file(val, "02_assets")
@@ -691,21 +715,24 @@ def build_neon_prompt_1_bible(pdir: Path, state: dict[str, Any]) -> Path:
     idea = state["idea"]
     dur_min = state.get("target_duration_min", 3)
 
-    visual_rule = read_text_safe(RULES_DIR / "visual-style-painted-cgi.md")
-    continuity_rule = read_text_safe(RULES_DIR / "production-continuity.md")
-    cinematic_rule_txt = read_text_safe(RULES_DIR / "cinematic-scene-craft.md")
-    retention_rule = read_text_safe(RULES_DIR / "youtube-retention.md")
-    genre_rule = read_text_safe(RULES_DIR / f"genre-{genre}.md")
+    visual_rule = read_text_safe(WEB_SKILL_DIR / "01-painted-cgi-visual-lock.md") or strip_frontmatter(read_text_safe(RULES_DIR / "visual-style-painted-cgi.md"))
+    continuity_rule = read_text_safe(WEB_SKILL_DIR / "03-continuity-and-13-blocks.md") or strip_frontmatter(read_text_safe(RULES_DIR / "production-continuity.md"))
+    cinematic_rule_txt = read_text_safe(WEB_SKILL_DIR / "02-cinematic-scene-craft.md") or strip_frontmatter(read_text_safe(RULES_DIR / "cinematic-scene-craft.md"))
+    retention_rule = strip_frontmatter(read_text_safe(RULES_DIR / "youtube-retention.md"))
+    genre_rule = strip_frontmatter(read_text_safe(RULES_DIR / f"genre-{genre}.md")).replace(".agents/skills/shot-director", "05-camera-and-shot-directing.md")
     playbook = read_text_safe(PLAYBOOK_MD)
     ref_video_md = read_text_safe(pdir / "01_bible" / "ref_analysis" / "VIDEO.md")
     hooks_summary = summarize_hook_formulas()
-    yt_pkg_guidance = read_skill_guidance(
-        YT_PACKAGE_SKILL_MD,
-        "Follow `.agents/skills/yt-package` curiosity-gap, mobile truncation, and thumbnail non-redundancy rules.",
+    has_curated_06 = (WEB_SKILL_DIR / "06-youtube-retention-and-packaging.md").exists()
+    yt_pkg_guidance = (
+        "Use the curated verbatim `yt-package` rules inside your uploaded `06-youtube-retention-and-packaging.md` module (<=40 char mobile-safe title, 0–3 thumb words, zero title/thumb word overlap, <=2 ALL-CAPS words, include concrete number/name)."
+        if has_curated_06
+        else read_skill_guidance(YT_PACKAGE_SKILL_MD, "Follow `yt-package` curiosity-gap, mobile truncation, and thumbnail non-redundancy rules.")
     )
-    yt_shorts_guidance = read_skill_guidance(
-        YT_SHORTS_SKILL_MD,
-        "Follow `.agents/skills/yt-shorts` 20–55 s self-contained arc, fresh hook line, and loop-point rules.",
+    yt_shorts_guidance = (
+        "Use the curated verbatim `yt-shorts` rules inside your uploaded `06-youtube-retention-and-packaging.md` module (2–3 strictly non-overlapping 20–55 s contiguous shot spans, new hook line, loop point)."
+        if has_curated_06
+        else read_skill_guidance(YT_SHORTS_SKILL_MD, "Follow `yt-shorts` 20–55 s self-contained arc, fresh hook line, and loop-point rules.")
     )
 
     ref_section = (
@@ -755,13 +782,13 @@ Save your complete reply as `projects/{slug}/01_bible/master_bible.md`.
 - **Hard Frame-Grid & Route Lock:** Every narrative shot's frame count MUST be strictly in `{{124, 158, 175, 209}}` (24 fps `17k + 5`; NEVER `107f` or `141f`), and every shot's route assignment MUST match this project's `route_policy` (`{state["route_policy"]}` — `A`, `B`, or `hybrid`).
 - Setting Era: Assume an everyday contemporary world (2000s–present) unless the story explicitly requests a historical, vintage, or fantasy era. Add only a subtle, brief cue so visuals do not drift vintage or antique—do not name specific years, introduce unrequested gadgets, or over-detail modern props.
 
-## REQUIRED OUTPUT SECTIONS IN `master_bible.md`
-1. `## LOGLINE & RETENTION ARC` (0:00–0:15 hook, 0:15–0:35 turn, 30–45 s pattern interrupts, information asymmetry clue, climax + 2–4 s twist button).
-2. `## HOOKS` (Draft exactly **5 opening hooks** using **5 distinct formulas** from `yt-script/hooks.json` above, formatted as `- [Formula Name] Hook text...` so our local `hookscore.py` can score them automatically).
+## REQUIRED OUTPUT SECTIONS IN `master_bible.md` (Follow Your Uploaded Skill Modules `01`–`09`)
+1. `## LOGLINE & RETENTION ARC` (0:00–0:15 hook, 0:15–0:35 turn, 30–45 s pattern interrupts, information asymmetry clue, planning-only Act `#HEX` Color Script, climax + 2–4 s twist button).
+2. `## HOOKS` (Draft exactly **5 opening hooks** using **5 distinct formulas** from `yt-script/hooks.json` above, formatted with plain unescaped brackets `- [Formula Name] Hook text...` so our local `hookscore.py` can score them automatically).
 3. `## PACKAGING` (Draft Title + Thumbnail pairs strictly following `yt-package` rules above, formatted as `- TITLE: ...` and `- THUMB: ...` so our local `title.py` can lint them automatically).
-4. `## STAGE-1 ASSET BIBLE` (Assign exact stable Asset IDs: `CHAR_A`, `CHAR_B`, ... with positive Painted-CGI surface descriptions, distinct silhouettes, genre secondary sheet, and recurring altered states; `CROWD_SHEET` if crowds appear; `LOC_1`, `LOC_2`, ... with explicit 3-Value Planes, 12 s `ambience_prompt`, and `room_acoustic`; `PROP_1`, `PROP_2`, ... with Act-1 plant & payoff ledger).
-5. `## ACT-BY-ACT BEAT SHEET & SHOT LIST` (Include an **Act-to-Act `#HEX` Color Script**, ~1 minute per Act, ~10–12 shots/Act, ~5.17 s default beat length; mix `standard`, `insert_hands_feet`, and `pillow_shot` beats; mark `transition_out` (`hard_cut`/`amber_flash`/`dip_black`/`dissolve`), spoken lines ending with `.`, NEVER combine doorway entrance + speech in one shot, avoid 1 mm near-contact hover beats, flag 2D-FX shots, `punchline_drop` / `impact_frame` / `muffle_drop` beats, and 2–3 self-contained `20–55 s` Shorts sequences per `yt-shorts`).
-6. `## BGM & SOUND DESIGN BRIEF` (Single continuous full-film instrumental score — e.g., close-mic felt upright piano, BPM, key — plus tactile micro-Foley & location room-tone ambience palette).
+4. `## STAGE-1 ASSET BIBLE` (Assign exact stable Asset IDs with **verbatim copy-ready prompts** per `07-image-prompt-craft.md` & `09-audio-and-tts-prompt-craft.md`: `CHAR_A`, `CHAR_B`, ... with unified 7.5-head proportions, `BASE_SHEET_PROMPT`, `TURNAROUND_SHEET_PROMPT`, `SECONDARY_SHEET_PROMPT`, `STYLE_REF_FROM: CHAR_A_clean.png` on supporting cast, and `STATE_GEN_MODE: image | windtest` + `STATE_PROMPT`; `CROWD_SHEET` with `CROWD_SHEET_PROMPT` if crowds appear; optional `SCALE_REF_*` with `SCALE_REF_PROMPT`; `LOC_1`, `LOC_2`, ... with 3-Value Planes, `ROOM_ACOUSTIC`, 12 s `AMBIENCE_PROMPT`, `PLATE_PROMPT`, `REVERSE_PLATE_PROMPT`, optional `DETAIL_PLATE_PROMPT`; `PROP_1`, `PROP_2`, ... with Act-1 plant & payoff ledger, `PROP_PROMPT`, and optional `STATE_VARIANT_PROMPT`s).
+5. `## ACT-BY-ACT BEAT SHEET & SHOT LIST` (Planning-only Act `#HEX` Color Script — translate to plain color words inside prompts; ~1 minute per Act, ~10–12 shots/Act, ~5.17 s default beat length; mix `standard`, `insert_hands_feet`, and `pillow_shot` beats; mark `transition_out` (`hard_cut`/`amber_flash`/`dip_black`/`dissolve`), spoken lines ending with `.`, NEVER combine doorway entrance + speech in one shot, avoid 1 mm near-contact hover beats, flag 2D-FX shots, `punchline_drop` / `impact_frame` / `muffle_drop` beats, and 2–3 strictly non-overlapping self-contained `20–55 s` Shorts sequences per `yt-shorts`).
+6. `## BGM & SOUND DESIGN BRIEF` (Verbatim pure-instrumental `BGM_PROMPT`, `BGM_MOOD`, `BPM`, `KEYSCALE` [lowercase `major`/`minor`], and single-digit `TIMESIGNATURE` [`4`/`3`/`6`/`2`] for single continuous `ACE-Step 1.5` score per `09` — plus tactile micro-Foley & location room-tone palette).
 
 ## OUTPUT DELIVERY FORMAT
 Generate and provide a downloadable `master_bible.md` file containing the complete pure Markdown document (with exact `##` headings and intact Markdown tables). If direct file download is unavailable in the current chat mode, output the entire raw Markdown inside one single ```markdown code block with zero extra commentary outside it so it copies cleanly as raw `.md`.
@@ -783,22 +810,25 @@ def build_neon_prompt_2_act(pdir: Path, act: int) -> Path:
     if not act_shots:
         raise ValueError(f"No shots found for Act {act} in shot_manifest.json")
 
-    visual_rule = read_text_safe(RULES_DIR / "visual-style-painted-cgi.md")
-    continuity_rule = read_text_safe(RULES_DIR / "production-continuity.md")
-    cinematic_rule_txt = read_text_safe(RULES_DIR / "cinematic-scene-craft.md")
-    genre_rule = read_text_safe(RULES_DIR / f"genre-{genre}.md")
-    shot_dir_guidance = read_skill_guidance(
-        SHOT_DIRECTOR_SKILL_MD,
-        "Follow `.agents/skills/shot-director`: specify shot size, angle/height, lens & focus, one purposeful camera move, holds, and screen direction.",
+    visual_rule = read_text_safe(WEB_SKILL_DIR / "01-painted-cgi-visual-lock.md") or strip_frontmatter(read_text_safe(RULES_DIR / "visual-style-painted-cgi.md"))
+    continuity_rule = read_text_safe(WEB_SKILL_DIR / "03-continuity-and-13-blocks.md") or strip_frontmatter(read_text_safe(RULES_DIR / "production-continuity.md"))
+    cinematic_rule_txt = read_text_safe(WEB_SKILL_DIR / "02-cinematic-scene-craft.md") or strip_frontmatter(read_text_safe(RULES_DIR / "cinematic-scene-craft.md"))
+    genre_rule = strip_frontmatter(read_text_safe(RULES_DIR / f"genre-{genre}.md")).replace(".agents/skills/shot-director", "05-camera-and-shot-directing.md")
+    shot_dir_guidance = (
+        "Use the complete curated verbatim `shot-director` manual inside your uploaded `05-camera-and-shot-directing.md` module (positive-only camera holds, dialogue/Foley pacing on the 17k+5 grid, 22 camera moves, Nolan time-and-space grammar, and failure checklist)."
+        if (WEB_SKILL_DIR / "05-camera-and-shot-directing.md").exists()
+        else read_skill_guidance(SHOT_DIRECTOR_SKILL_MD, "Follow `shot-director`: specify shot size, angle/height, lens & focus, one purposeful camera move, holds, and screen direction.")
     )
 
     asset_lines = [
-        f"- Characters: {', '.join(c['id'] + ' (' + c['name'] + ', ' + c['standin_color'] + ')' for c in am['characters'])}",
-        f"- Locations: {', '.join(l['id'] + ' (' + l['name'] + ')' for l in am['locations'])}",
+        f"- Characters: {', '.join(c['id'] + ' (' + c['name'] + ', ' + c['standin_color'] + (', +turnaround' if c.get('turnaround_sheet_prompt') else '') + ')' for c in am['characters'])}",
+        f"- Locations: {', '.join(l['id'] + ' (' + l['name'] + (', +reverse' if l.get('reverse_plate_prompt') else '') + (', +detail' if l.get('detail_plate_prompt') else '') + ')' for l in am['locations'])}",
         f"- Props: {', '.join(p['id'] + ' (' + p['name'] + ')' for p in am['props'])}",
     ]
     if am.get("crowd_sheet"):
         asset_lines.append("- Crowd: CROWD_SHEET (RED; PURPLE = trigger extra rendered via CROWD_SHEET)")
+    if am.get("scale_refs"):
+        asset_lines.append(f"- Scale Refs: {', '.join(sr.get('id', 'SCALE_REF') for sr in am['scale_refs'])}")
 
     shot_rows = []
     for s in act_shots:
@@ -850,20 +880,23 @@ Save your complete reply as `projects/{slug}/01_bible/act_{act:02d}_notes.md`.
 
 ## REQUIRED FORMAT PER SHOT (`## SHOT SXX`)
 - Setting Era: Assume an everyday contemporary world (2000s–present) unless the story explicitly requests a historical, vintage, or fantasy era. Add only a subtle, brief cue so visuals do not drift vintage or antique—do not name specific years, introduce unrequested gadgets, or over-detail modern props.
-For EVERY shot listed above, output all **13 directing blocks** cleanly using positive-only visual language, ending EVERY spoken dialogue line with `.`, and NEVER requesting background music inside the shot (`DIEGETIC AUDIO (NO MUSIC)`):
+For EVERY shot listed above, output all **13 directing blocks** PLUS **3 verbatim copy-ready prompt blocks** (`07`, `08`, `09`) using positive-only Clean Scenic Painted CGI language (translate ColorScript `#HEX` into plain color words inside prompts!), ending EVERY spoken dialogue line with `.`, and NEVER requesting background music inside the shot (`DIEGETIC AUDIO (NO MUSIC)`):
 1. `SCENE CONTEXT`
-2. `REFERENCE ROLES` (State what each Asset ID **controls AND ignores**; include altered state PNGs, `CROWD_SHEET`, and `PREVIS_SXX`; honor Face-Ref-Free Insert & Pillow-Shot locks!)
+2. `REFERENCE ROLES` (State what each Asset ID **controls AND ignores**; cite `_turnaround` panels, `_reverse`/`_detail` plates, altered state PNGs, `CROWD_SHEET`, `placement_map_SXX`, and `PREVIS_SXX` on `cpp_choreo_dump` shots ONLY; honor Face-Ref-Free Insert & Pillow-Shot locks!)
 3. `LOCATION MAP`
-4. `MID-ACTION FIRST FRAME` (exact screen `x/y %` + subject scale + `#HEX` Color Script binding)
+4. `MID-ACTION FIRST FRAME` (exact screen `x/y %` + subject scale + lighting mood)
 5. `FORMAT & DURATION`
 6. `OPTICS`
-7. `CAMERA` (exact start -> end -> what stays fixed, honoring the manifest's `shot-director` move)
-8. `ACTION TIMING` (second-by-second beats + staged reaction order + `punchline_drop`/`impact_frame`/`muffle_drop` timing)
-9. `STYLE & 2D FX` (positive Painted-CGI brushwork + `HARD MEDIA SPLIT` if `has_2d_fx: true`)
-10. `PHYSICS`
-11. `SINGLE-KEY LIGHTING` (motivated warm key `#HEX`, chiaroscuro shadow `#HEX`, colored rim `#HEX`, foreground silhouettes)
-12. `DIEGETIC AUDIO (NO MUSIC)` + **`HARD LOCKS`** (`CAST LOCK`, `HANDS LOCK`, `PROP LOCK`, `SCREEN-DIRECTION LOCK`, `ANATOMY LOCK`, `LIGHT LOCK`)
-13. `TRANSITION OUT` (`hard_cut`, `amber_flash`, `dip_black`, `dissolve`, graphic `match_cut` handoff, or `j_cut`/`l_cut` audio bridge).
+7. `CAMERA` (exact start -> end -> speed -> what holds steady, honoring the manifest's `shot-director` move)
+8. `ACTION TIMING` (second-by-second beats + 3-step staged reaction + `punchline_drop`/`impact_frame`/`muffle_drop` timing)
+9. `STYLE & 2D FX` (clean positive Painted-CGI finish + `HARD MEDIA SPLIT` 2D FX on stepped 2s if `has_2d_fx: true`)
+10. `PHYSICS` (weighted cloth, cohesive sculpted hair clumps, weight-transfer inertia)
+11. `LIGHTING` (story-motivated key, shadow tone, practical rim, foreground depth — plain color words in prompts)
+12. `DIEGETIC AUDIO (NO MUSIC)` + **`HARD LOCKS`** (all 6 base locks + 1–2 shot-specific custom locks)
+13. `TRANSITION OUT` (`hard_cut`, `amber_flash`, `dip_black`, `dissolve`, graphic `match_cut` handoff, or `j_cut`/`l_cut` audio bridge)
+- **`### FRAME0_PROMPT`** (or `NONE (chained shot)` iff `context_chain_from` is set; clean subject-first positive `FLUX.2 Klein 9B` prompt per `07`)
+- **`### H3_VIDEO_PROMPT`** (complete 6-section `Ref2VA` IR per `08` using stable Asset IDs, `[reference generation]` summary, `350–500` word `detailed_description` with bare `[Shot 1]`, all base + custom `HARD LOCKS`, `.` ending every `<d>` line, zero TTS tags in `<d>`, and `non_diegetic_music: N/A`)
+- **`### FOLEY_PROMPT`** (concrete 24 fps diegetic contact SFX only per `09` — zero music, zero speech).
 
 ## OUTPUT DELIVERY FORMAT
 Generate and provide a downloadable `act_{act:02d}_notes.md` file containing the complete pure Markdown document (with exact `##` headings and intact Markdown tables). If direct file download is unavailable in the current chat mode, output the entire raw Markdown inside one single ```markdown code block with zero extra commentary outside it so it copies cleanly as raw `.md`.
@@ -885,7 +918,7 @@ def run_local_youtube_gates(pdir: Path) -> dict[str, Any]:
     hook_lines: list[str] = []
     if hooks_match:
         for line in hooks_match.group(1).splitlines():
-            clean = re.sub(r"^\s*(?:[-*]|\d+[.)])\s*(?:\[[^\]]+\]\s*)?", "", line).strip()
+            clean = re.sub(r"^\s*(?:[-*]|\d+[.)])\s*(?:\\?\[[^\]]+\\?\]\s*)?", "", line).strip()
             if len(clean) >= 12:
                 hook_lines.append(clean)
     if HOOKSCORE_PY.exists() and hook_lines:
@@ -1180,19 +1213,50 @@ def validate_manifests(sm: dict[str, Any], am: dict[str, Any], expected_route_po
         elif vcs.get("enabled") is False:
             if vcs.get("mode") is not None or vcs.get("frames_per_clip") != []:
                 errors.append(f"asset_manifest: {cid} disabled video_character_sheet must use mode=null, frames_per_clip=[]")
-        for k in ("base_sheet_prompt", "secondary_sheet_prompt"):
+        sg_mode = c.get("state_gen_mode")
+        if sg_mode is not None and sg_mode not in VALID_STATE_GEN_MODES:
+            errors.append(f"asset_manifest: {cid}.state_gen_mode '{sg_mode}' not in {sorted(VALID_STATE_GEN_MODES)}")
+        sref = c.get("style_ref_from")
+        if sref is not None:
+            sref_id = Path(str(sref)).name.removesuffix("_clean.png")
+            if sref_id not in char_map:
+                errors.append(f"asset_manifest: {cid}.style_ref_from '{sref}' does not match any character id")
+            elif sref_id == cid:
+                errors.append(f"asset_manifest: {cid}.style_ref_from cannot reference itself ('{sref}')")
+        for k in ("base_sheet_prompt", "turnaround_sheet_prompt", "secondary_sheet_prompt"):
             if c.get(k):
                 _check_no_banned_negatives(c[k], f"{cid}.{k}", errors)
-    if am.get("crowd_sheet") and am["crowd_sheet"].get("prompt"):
-        _check_no_banned_negatives(am["crowd_sheet"]["prompt"], "crowd_sheet.prompt", errors)
+        if isinstance(c.get("state_prompts"), dict):
+            for st_k, st_p in c["state_prompts"].items():
+                if st_p:
+                    _check_no_banned_negatives(str(st_p), f"{cid}.state_prompts.{st_k}", errors)
+    if am.get("crowd_sheet"):
+        cs_ref = am["crowd_sheet"].get("style_ref_from")
+        if cs_ref is not None and Path(str(cs_ref)).name.removesuffix("_clean.png") not in char_map:
+            errors.append(f"asset_manifest: crowd_sheet.style_ref_from '{cs_ref}' does not match any character id")
+        if am["crowd_sheet"].get("prompt"):
+            _check_no_banned_negatives(am["crowd_sheet"]["prompt"], "crowd_sheet.prompt", errors)
+    for sr in am.get("scale_refs", []) or []:
+        if isinstance(sr, dict) and sr.get("prompt"):
+            _check_no_banned_negatives(sr["prompt"], f"{sr.get('id', 'SCALE_REF')}.prompt", errors)
     for l in am.get("locations", []):
-        if l.get("plate_prompt"):
-            _check_no_banned_negatives(l["plate_prompt"], f"{l['id']}.plate_prompt", errors)
+        for lk in ("plate_prompt", "reverse_plate_prompt", "detail_plate_prompt", "ambience_prompt"):
+            if l.get(lk):
+                _check_no_banned_negatives(l[lk], f"{l['id']}.{lk}", errors)
         if l.get("room_acoustic") is not None and l.get("room_acoustic") not in VALID_ROOM_ACOUSTICS:
             errors.append(f"asset_manifest: {l['id']}.room_acoustic '{l.get('room_acoustic')}' not in {sorted(VALID_ROOM_ACOUSTICS)}")
     for p in am.get("props", []):
         if p.get("prompt"):
             _check_no_banned_negatives(p["prompt"], f"{p['id']}.prompt", errors)
+        sv = p.get("state_variants")
+        if isinstance(sv, dict):
+            for vk, vp in sv.items():
+                if vp:
+                    _check_no_banned_negatives(str(vp), f"{p['id']}.state_variants.{vk}", errors)
+        elif isinstance(sv, list):
+            for vitem in sv:
+                if isinstance(vitem, dict) and vitem.get("prompt"):
+                    _check_no_banned_negatives(vitem["prompt"], f"{p['id']}.state_variants.{vitem.get('state', '?')}", errors)
 
     tot_eff = 0.0
     dissolve_overlap_sum = 0.0
@@ -1256,8 +1320,9 @@ def validate_manifests(sm: dict[str, Any], am: dict[str, Any], expected_route_po
                 errors.append(f"{sid}: unknown character_id '{cid}'")
             else:
                 st = cstates.get(cid, "clean")
-                if st != "clean" and st not in char_map[cid].get("wind_test_states", []):
-                    errors.append(f"{sid}: state '{st}' for {cid} missing from wind_test_states")
+                known_states = set(char_map[cid].get("wind_test_states", [])) | set((char_map[cid].get("state_prompts") or {}).keys())
+                if st != "clean" and st not in known_states:
+                    errors.append(f"{sid}: state '{st}' for {cid} missing from wind_test_states / state_prompts")
         for pid in s.get("prop_ids", []):
             if pid not in prop_ids:
                 errors.append(f"{sid}: unknown prop_id '{pid}'")
@@ -1356,6 +1421,9 @@ def validate_manifests(sm: dict[str, Any], am: dict[str, Any], expected_route_po
     if needs_crowd and not am.get("crowd_sheet"):
         errors.append("asset_manifest.crowd_sheet is null but at least one shot uses crowd/trigger_extra")
 
+    bgm_ts = sm.get("bgm_spec", {}).get("timesignature")
+    if bgm_ts is not None and str(bgm_ts) not in VALID_ACESTEP_TIMESIGS:
+        errors.append(f"bgm_spec.timesignature '{bgm_ts}' must be one of {sorted(VALID_ACESTEP_TIMESIGS)}")
     bgm_tot = sm.get("bgm_spec", {}).get("total_duration_sec")
     exp_bgm_tot = round(tot_eff - dissolve_overlap_sum, 2)
     if bgm_tot != exp_bgm_tot:
@@ -1507,10 +1575,12 @@ def validate_prompts_act(prompts_data: dict[str, Any], shot_map: dict[str, dict[
             if not s.get("frame0_prompt") or not sock.get("frame0_guide"):
                 errors.append(f"{sid}: non-chained shot must populate frame0_prompt and frame0_guide")
 
-        # Reject forbidden legacy tag syntax & banned negative phrases
+        # Reject forbidden legacy tag syntax, raw #HEX color codes, & banned negative phrases
         blob = json.dumps({"frame0_prompt": s.get("frame0_prompt"), "h3_prompt": h3})
         if "@Image" in blob or "@Video" in blob or "@Audio" in blob:
             errors.append(f"{sid}: contains forbidden @Image/@Video/@Audio tag syntax")
+        if re.search(r"#[0-9A-Fa-f]{6}\b", blob):
+            errors.append(f"{sid}: raw #HEX code inside frame0_prompt/h3_prompt (translate to plain color words per 07/08)")
         _check_no_banned_negatives(blob, f"{sid}.prompts", errors)
 
         # Contiguous 0-based active sockets & bidirectional 1-to-1 tag coverage
@@ -1549,8 +1619,23 @@ def validate_prompts_act(prompts_data: dict[str, Any], shot_map: dict[str, dict[
             if f"ref_audio_{n - 1}" not in sock:
                 errors.append(f"{sid}: dangling tag <Audio {n}> without ref_audio_{n - 1}")
 
+        # Zero Proxy-Box Bleed: `layout_frame0_*` is for Node A FLUX.2 Frame-0 grounding ONLY (never MiniMax H3 ref_image_*)
+        for ik in img_keys:
+            if "layout_frame0_" in Path(str(sock.get(ik, ""))).name.lower():
+                errors.append(f"{sid}: {ik} must NOT bind C++ layout snapshot '{sock[ik]}' (use optional sockets.frame0_layout_ref for Node A only)")
+        fl_ref = sock.get("frame0_layout_ref")
+        if fl_ref is not None:
+            if ms.get("context_chain_from"):
+                errors.append(f"{sid}: chained shot must set sockets.frame0_layout_ref=null")
+            elif "layout_frame0_" not in Path(str(fl_ref)).name.lower():
+                errors.append(f"{sid}: sockets.frame0_layout_ref '{fl_ref}' must point to 03_previs/layout_frame0_{{shot_id}}.png")
+
         # Face-Ref-Free Insert & Pillow-Shot Lock (`cinematic-scene-craft.md` §3)
         if sfunc == "insert_hands_feet":
+            for ik in img_keys:
+                i_str = str(sock.get(ik, ""))
+                if "_secondary" in Path(i_str).name.lower():
+                    errors.append(f"{sid}: insert_hands_feet must NOT bind face-bearing expression sheet '{i_str}' (prevents face-ref poisoning)")
             for vk in vid_keys:
                 v_str = str(sock.get(vk, ""))
                 if "_sheet_clip1" in v_str or v_str.endswith("_sheet.mp4"):
@@ -1581,8 +1666,8 @@ def validate_prompts_act(prompts_data: dict[str, Any], shot_map: dict[str, dict[
                 errors.append(f"{sid}: cpp_choreo_dump must wire C++ blockout into controlnet_video & ref_video_0 with use_external_refmod=true")
 
         # Native H3 checks (summary prefix, retention markers, zero (Sx), bare [Shot 1], 6 HARD LOCKS, <d> periods)
-        if not str(h3.get("summary", "")).startswith("[reference generation]"):
-            errors.append(f"{sid}: h3_prompt.summary must start with '[reference generation]'")
+        if not re.match(r"^\[reference generation(?:\s*\+\s*audio (?:reference|reuse))?\]", str(h3.get("summary", ""))):
+            errors.append(f"{sid}: h3_prompt.summary must start with '[reference generation]' (or '[reference generation + audio reference]')")
         ret_txt = str(h3.get("retention_analysis", ""))
         if re.search(r"\(S\d+\)", ret_txt):
             errors.append(f"{sid}: retention_analysis must not contain (Sx) markers")
@@ -1767,7 +1852,7 @@ def validate_edit_plan_and_package(
         hs = ff.get("halation_strength", 0.65)
         gs = ff.get("grain_strength", 4)
         if not isinstance(ht, (int, float)) or not (0.50 <= float(ht) <= 0.95):
-            errors.append(f"edit_plan.film_finish.halation_threshold ({ht}) must be in 0.50..0.95 (protects chiaroscuro shadows)")
+            errors.append(f"edit_plan.film_finish.halation_threshold ({ht}) must be in 0.50..0.95 (protects shadow depth)")
         if not isinstance(hs, (int, float)) or not (0.0 <= float(hs) <= 1.5):
             errors.append(f"edit_plan.film_finish.halation_strength ({hs}) must be in 0.0..1.5")
         if not isinstance(gs, (int, float)) or not (0.0 <= float(gs) <= 12.0):
@@ -1904,9 +1989,9 @@ def cmd_assets(args: argparse.Namespace) -> None:
         log_decision(pdir, "kaggle_failover", {"stage": "assets_nodeB", "routed_to": "nodeA"})
 
     skipped_user_supplied: list[str] = []
-    for bucket in ("characters", "locations", "props"):
-        for item in am.get(bucket, []):
-            if item.get("user_supplied_file"):
+    for bucket in ("characters", "locations", "props", "scale_refs"):
+        for item in (am.get(bucket) or []):
+            if isinstance(item, dict) and item.get("user_supplied_file") and item.get("id"):
                 skipped_user_supplied.append(item["id"])
     if am.get("crowd_sheet") and am["crowd_sheet"].get("user_supplied_file"):
         skipped_user_supplied.append(am["crowd_sheet"]["id"])
@@ -2347,7 +2432,7 @@ def cmd_doctor(_args: argparse.Namespace) -> None:
     checks = [
         ("AGENTS.md", (STUDIO_ROOT / "AGENTS.md").exists()),
         ("All 7 rules in .agents/rules/ (incl. Drop 4A cinematic-scene-craft)", all((RULES_DIR / f).exists() for f in REQUIRED_RULE_FILES)),
-        ("Web Gemini Skill folder (web_gemini_skill/studio-showrunner-director/SKILL.md)", (WEB_SKILL_DIR / "SKILL.md").exists()),
+        ("Complete 10-file Web Gemini Skill (SKILL.md + 01..09)", all((WEB_SKILL_DIR / f).exists() for f in REQUIRED_WEB_SKILL_FILES)),
         ("All 5 agents in .agents/agents/", all((AGENTS_DIR / f).exists() for f in AGENT_MODELS)),
         ("All 14 installed skills (SKILL.md)", skills_ok),
         (f"ffmpeg-skill pruned (<15 MB, now {ffmpeg_mb:.1f} MB)", ffmpeg_mb < 15.0),
@@ -2378,57 +2463,53 @@ def cmd_doctor(_args: argparse.Namespace) -> None:
 
 
 def cmd_export_web_skill(args: argparse.Namespace) -> None:
-    """Sync live local studio rules & installed creative skills into the Dec-2026 Web Gemini Skill folder."""
+    """Verify & package the locked 10-file Web Gemini Skill folder without clobbering curated verbatim modules (`05`–`09`)."""
     import zipfile
 
     WEB_SKILL_DIR.mkdir(parents=True, exist_ok=True)
-    vis = read_text_safe(RULES_DIR / "visual-style-painted-cgi.md")
-    if vis.strip():
-        (WEB_SKILL_DIR / "01-painted-cgi-visual-lock.md").write_text(strip_frontmatter(vis) + "\n", encoding="utf-8")
-    cin = read_text_safe(RULES_DIR / "cinematic-scene-craft.md")
-    if cin.strip():
-        (WEB_SKILL_DIR / "02-cinematic-scene-craft.md").write_text(strip_frontmatter(cin) + "\n", encoding="utf-8")
-    cont = read_text_safe(RULES_DIR / "production-continuity.md")
-    if cont.strip():
-        (WEB_SKILL_DIR / "03-continuity-and-13-blocks.md").write_text(strip_frontmatter(cont) + "\n", encoding="utf-8")
-
-    genre_parts = []
-    for g in VALID_GENRES:
-        gt = read_text_safe(RULES_DIR / f"genre-{g}.md")
-        if gt.strip():
-            genre_parts.append(strip_frontmatter(gt))
-    if genre_parts:
-        (WEB_SKILL_DIR / "04-genre-profiles.md").write_text("\n\n---\n\n".join(genre_parts) + "\n", encoding="utf-8")
-
-    sd = read_skill_guidance(SHOT_DIRECTOR_SKILL_MD, "")
-    if sd.strip():
-        (WEB_SKILL_DIR / "05-camera-and-shot-directing.md").write_text(sd + "\n", encoding="utf-8")
-
-    yt_parts = []
-    ret = read_text_safe(RULES_DIR / "youtube-retention.md")
-    if ret.strip():
-        yt_parts.append(strip_frontmatter(ret))
-    pb = read_text_safe(PLAYBOOK_MD)
-    if pb.strip():
-        yt_parts.append("# Short-Drama Craft\n\n" + strip_frontmatter(pb))
-    hooks_txt = summarize_hook_formulas()
-    if hooks_txt.strip():
-        yt_parts.append("# Authoritative Hook Formulas (yt-script/hooks.json)\n\n" + hooks_txt)
-    yp = read_skill_guidance(YT_PACKAGE_SKILL_MD, "")
-    if yp.strip():
-        yt_parts.append("# YouTube Packaging (yt-package)\n\n" + yp)
-    ys = read_skill_guidance(YT_SHORTS_SKILL_MD, "")
-    if ys.strip():
-        yt_parts.append("# YouTube Shorts (yt-shorts)\n\n" + ys)
-    if yt_parts:
-        (WEB_SKILL_DIR / "06-youtube-retention-and-packaging.md").write_text("\n\n---\n\n".join(yt_parts) + "\n", encoding="utf-8")
+    # Protect curated verbatim skill modules (SKILL.md + 01..09): only refresh 01..04 from .agents/rules/ when --sync-rules is passed.
+    force_sync = bool(getattr(args, "sync_rules", False))
+    if force_sync:
+        def _clean_web_rule(raw: str) -> str:
+            t = strip_frontmatter(raw)
+            t = t.replace("web_gemini_skill/studio-showrunner-director/", "")
+            t = t.replace(
+                "Infrastructure and finishing locks live in `AGENTS.md`; prompt serialization lives in `h3-prompt-writing` + `minimax-h3-prompt-enhancer`.",
+                "Model-specific image and video prompt recipes live in `07-image-prompt-craft.md` and `08-minimax-h3-video-prompt-craft.md`.",
+            )
+            t = t.replace(
+                "Follow `AGENTS.md` for global locks (`17k+5` frame grid, `non_diegetic_music: N/A`, `<Picture N>`/`<Subject N>`/`<Video N>`/`<Audio N>` tags, and 3-way prompt precedence). Delegate camera moves and lens rationale to `.agents/skills/shot-director`, 6-section IR syntax to `h3-prompt-writing` + `minimax-h3-prompt-enhancer`, asset templates to `ai-film-backbone`, and QC/editing to `watch` + `ffmpeg-skill`.",
+                "Follow global studio locks (`17k+5` frame grid `{124, 158, 175, 209}`, `non_diegetic_music: N/A`, positive-only prompting, stable Asset IDs). Delegate camera grammar to `05-camera-and-shot-directing.md`, image prompt craft to `07-image-prompt-craft.md`, MiniMax H3 6-section IR to `08-minimax-h3-video-prompt-craft.md`, and audio/TTS prompting to `09-audio-and-tts-prompt-craft.md`.",
+            )
+            t = t.replace("trimmed locally via `ffmpeg-skill`.", "trimmed cleanly in post-production.")
+            t = t.replace("`.agents/skills/shot-director`", "`05-camera-and-shot-directing.md`")
+            t = t.replace(".agents/skills/shot-director", "05-camera-and-shot-directing.md")
+            t = t.replace("`cinematic-scene-craft.md`", "`02-cinematic-scene-craft.md`")
+            return t + "\n"
+        for r_name, w_name in (
+            ("visual-style-painted-cgi.md", "01-painted-cgi-visual-lock.md"),
+            ("cinematic-scene-craft.md", "02-cinematic-scene-craft.md"),
+            ("production-continuity.md", "03-continuity-and-13-blocks.md"),
+        ):
+            raw = read_text_safe(RULES_DIR / r_name)
+            if raw.strip():
+                (WEB_SKILL_DIR / w_name).write_text(_clean_web_rule(raw), encoding="utf-8")
+        genre_parts = [_clean_web_rule(read_text_safe(RULES_DIR / f"genre-{g}.md")).strip() for g in VALID_GENRES]
+        genre_parts = [g for g in genre_parts if g]
+        if genre_parts:
+            (WEB_SKILL_DIR / "04-genre-profiles.md").write_text("\n\n---\n\n".join(genre_parts) + "\n", encoding="utf-8")
+        print("[OK] Refreshed 01–04 from .agents/rules/ (protected SKILL.md and verbatim modules 05–09 untouched).")
 
     for junk in list(WEB_SKILL_DIR.rglob(".DS_Store")) + list(WEB_SKILL_DIR.rglob("*.pyc")):
         junk.unlink(missing_ok=True)
 
+    missing = [f for f in REQUIRED_WEB_SKILL_FILES if not (WEB_SKILL_DIR / f).exists()]
+    if missing:
+        print(f"[WARN] Missing Web Gemini Skill module(s): {missing}")
+
     files = sorted(f for f in WEB_SKILL_DIR.iterdir() if f.is_file() and not f.name.startswith("."))
     total_kb = sum(f.stat().st_size for f in files) / 1024.0
-    print(f"[OK] Synced Web Gemini Skill folder: {WEB_SKILL_DIR.relative_to(STUDIO_ROOT)} ({len(files)} files, {total_kb:.1f} KB)")
+    print(f"[OK] Verified Web Gemini Skill folder: {WEB_SKILL_DIR.relative_to(STUDIO_ROOT)} ({len(files)} files, {total_kb:.1f} KB)")
 
     if args.zip:
         if not (WEB_SKILL_DIR / "SKILL.md").exists():
@@ -2543,8 +2624,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_qt = sub.add_parser("quota", help="Check `agy usage --json` remaining quota")
     p_qt.set_defaults(func=cmd_quota)
 
-    p_ws = sub.add_parser("export-web-skill", help="Sync live local rules & skills into web_gemini_skill/studio-showrunner-director/")
+    p_ws = sub.add_parser("export-web-skill", help="Verify & package locked 10-file web_gemini_skill/studio-showrunner-director/")
     p_ws.add_argument("--zip", action="store_true", help="Also write uploadable studio-showrunner-director.zip")
+    p_ws.add_argument("--sync-rules", action="store_true", help="Refresh 01–04 from .agents/rules/ (never overwrites SKILL.md or verbatim 05–09)")
     p_ws.set_defaults(func=cmd_export_web_skill)
 
     return p

@@ -1,14 +1,16 @@
 # Painted CGI — Visual Planning Lock (Prestige Painterly 3D)
 
-> **Scope:** Visual surface, lighting, and media-split planning only. Infrastructure and finishing locks live in `AGENTS.md`; prompt serialization lives in `h3-prompt-writing` + `minimax-h3-prompt-enhancer`.
+> **Scope:** Visual surface, lighting, and media-split planning only. Model-specific image and video prompt recipes live in `07-image-prompt-craft.md` and `08-minimax-h3-video-prompt-craft.md`.
 
 ## 1. Visual DNA Lock
-Every shot renders as **grounded 3D sculptural performance at 24 fps wearing hand-painted 2D oil and gouache textures**:
-- **Skin & Faces:** Angular sculpted planes (defined cheekbones, crisp nose-bridge planes, structured expressive eyebrows), visible directional oil-and-gouache brushstrokes in skin tones and shadow falloff, subtle painted freckles/imperfections, hand-painted crisp specular eye highlights.
-- **Hair & Cloth:** Hair sculpted in **heavy painted clumps** with delayed overlapping follow-through (never thin individual photoreal strands). Clothing wears thick illustrated textile weave, matte creases, frayed seams, and painted grime/wear.
-- **Environments & Props:** Hand-painted patina, soot, and brush-stroked weathering across architecture and props — matte painterly surfaces across every material.
-- **Chiaroscuro Dual-Key Lighting:** One strong motivated warm key light (oil lamp, tungsten bulb, sunset, streetlamp) against deep cool teal/slate shadows, plus a bold colored practical rim/bounce accent (magenta, cyan, amber) climbing the jaw, nose bridge, and cloth folds.
-- **Foreground Silhouettes & Live-Action Sensibility:** Frame wide and medium shots past dark out-of-focus foreground silhouette objects (hanging tools, doorway edges, railings, umbrella ribs) with subtle documentary breathing and fine painterly grain.
+Every shot renders as **grounded 24 fps stylized 3D animation (`AnimeCadence` OFF) uniting sculpted painterly 3D characters with neat, real-world scenic animated backgrounds**:
+- **Skin & Faces (`CHAR_*`):** Cleanly sculpted facial planes (defined cheekbones, crisp nose-bridge planes, structured expressive eyebrows), smooth matte painterly shading with soft warm-to-cool shadow falloff, and crisp hand-painted specular eye highlights.
+- **Unified Cast Anatomy Lock:** Every young-adult and adult character across the cast shares consistent, realistic **slender ~7.5-head stylized proportions** and matching facial-plane language (zero caricature bobblehead drift between leads and supporting cast).
+- **Hair & Cloth:** Hair sculpted in **cohesive painted clumps** with delayed overlapping follow-through (never thin individual photoreal strands). Everyday clothing wears matte illustrated textile weave, clean tailoring, and natural creases.
+- **Neat Real-World Scenic Environments & Style Parity (`LOC_*`):** Clean, luminous, lived-in real-world scenic animated environments (tidy interiors, sunlit sidewalks, cozy cafes, rain-washed modern streets, painted daylight skies, or crisp evening reflections) with simplified architectural planes, subtle brushwork, and atmospheric depth haze matching the stylized characters (never raw live-action photography and never dark medieval/steampunk fantasy ruins). Kaggle Node A automatically loads the dedicated scenic background LoRA and injects its trigger token at render time — do NOT hardcode LoRA trigger tokens in prompts.
+- **Story-Driven Lighting (Not Forced Dark Gloom):** Match lighting to the story and genre — bright natural daylight, golden-hour sunbeams, warm interior lamps, or crisp evening rain reflections for rom-com/slice-of-life; deeper directional chiaroscuro and colored practical rim accents strictly when tense, dramatic, or action beats call for them.
+- **Foreground Depth & Live-Action Sensibility:** Frame wide and medium shots past readable out-of-focus foreground depth objects (doorway edges, railings, foliage, umbrella ribs, cafe tables) with subtle documentary breathing and fine painterly finish.
+- **Prompt Hygiene (Zero Glitch, Vintage, or Franchise Triggers):** NEVER put franchise/studio names (`Arcane`, `Fortiche`, `Pixar`, `Disney`, `steampunk`), literal skin-damage/artifact phrases (`dry-brush strokes across cheeks`, `frayed cuff seams`, `painted grime/wear`, `soot`, `oil lamp`, `peeling wallpaper`, `old-world`, `cobblestones` unless period-requested), `"master plate"`, LoRA trigger tokens, or raw `#HEX` codes inside FLUX.2 / Qwen-Image / MiniMax H3 prompts (keep `#HEX` strictly in planning tables).
 
 ### Contemporary Setting Baseline
 - Default to an everyday contemporary world (roughly 2000s–present) unless the user's story idea explicitly asks for a historical, vintage, or fantasy era.
@@ -18,23 +20,23 @@ Every shot renders as **grounded 3D sculptural performance at 24 fps wearing han
 ## 2. HARD MEDIA SPLIT — 2D Hand-Drawn FX Over 3D
 - **3D Layer:** Smooth 24 fps grounded character acting, costumes, props, and sets (`AnimeCadence` OFF).
 - **2D FX Layer:** Smoke curls, spark flecks, magic/energy wisps, rain impact splashes, shockwave rings, and ignition blooms render as **flat, jagged hand-drawn 2D gouache and ink elements** composited over 3D on **stepped 2s timing**.
-- **Frame-0 FX Baking:** Paint initial 2D hand-drawn wisps/sparks directly into Frame 0 (`FLUX.2 Klein 9B` + painterly CGI style LoRA) so MiniMax H3 inherits the exact 2D-vs-3D contrast across all frames.
+- **Frame-0 FX Baking:** Paint initial 2D hand-drawn accents directly into Frame 0 (`FLUX.2 Klein 9B` Dual-LoRA) so MiniMax H3 inherits the exact 2D-vs-3D contrast across all frames.
 
 ## 3. Guidance-Distilled Positive Surface Translation Table
 Rewrite every visual exclusion into positive Painted-CGI surface descriptors before compiling `frame0_prompt` or `h3_prompt`:
 
 | Negative Exclusion (NEVER in prompts) | Positive Painted-CGI Replacement |
 |---|---|
-| `Must not appear: photoreal skin / pores` | `matte hand-painted oil-and-gouache skin planes with visible directional dry-brush strokes across cheeks, jaw, and shadow falloff` |
-| `No plastic clean CG surfaces` | `thick matte illustrated cloth weave, hand-painted metallic patina, and brush-stroked architectural grime` |
-| `No smooth particle simulations for FX` | `HARD MEDIA SPLIT: flat, jagged hand-drawn 2D painted smoke curls, spark flecks, and gouache energy wisps moving on stepped 2s timing over grounded 3D characters` |
-| `No flat toon shading` | `rich 3D sculptural volume, deep warm-vs-cool chiaroscuro shadow modeling, and painted light pooling across faceted surfaces` |
-| `No saturated cheerful lighting` | `moody theatrical chiaroscuro with one motivated warm key light, deep slate-teal shadows, and a colored practical rim accent` |
+| `Must not appear: photoreal skin / pores` | `clean matte painterly 3D character shading with soft sculptural facial planes and subtle warm-to-cool shadow falloff` |
+| `No plastic clean CG surfaces` | `matte illustrated textile weave, soft painted surface shading, and subtle tactile brushwork across props and architecture` |
+| `No smooth particle simulations for FX` | `HARD MEDIA SPLIT: flat, crisp hand-drawn 2D gouache raindrop splashes, blush accents, smoke curls, or spark flecks moving on stepped 2s timing over grounded 3D characters` |
+| `No flat toon shading` | `grounded 3D sculptural volume, dimensional light modeling, and soft atmospheric depth across simplified painted planes` |
+| `No photoreal live-action background` | `stylized hand-painted 3D animated background art with simplified architectural geometry, soft painterly washes, and clean atmospheric haze` |
 | `No motion-capture float` | `weighted, grounded physical performance with deliberate anticipation, settle, and natural inertia` |
 
-## 4. Frame-0 Prompt Pattern (`FLUX.2 Klein 9B` + Painterly CGI LoRA)
-`Painterly textured 3D animation, prestige-series hybrid look. [MID-ACTION SUBJECT & SCREEN POSITION]. Sculpted 3D character wearing hand-painted oil-and-gouache textures, visible directional brushstrokes in skin shadow falloff, painted eye highlights, hair in sculpted painted clumps, matte illustrated cloth weave. Moody chiaroscuro lighting: single motivated warm key light against deep slate-teal shadows, [COLORED] practical rim light climbing the jaw and collar. Dark out-of-focus [FOREGROUND SILHOUETTE] framing [LEFT/RIGHT] edge. [OPTIONAL: Flat hand-drawn 2D gouache sparks/wisps hovering in midground.] Live-action depth of field, fine painterly grain.`
+## 4. Frame-0 Surface Blueprint (`FLUX.2 Klein 9B` Dual-LoRA — Follow `07-image-prompt-craft.md` for Exact `image 1..3` Ref Indexing)
+`[MID-ACTION SUBJECTS from image 1 / image 2, 7.5-HEAD PROPORTIONS & SCREEN POSITION], stylized painterly 3D animation still in a clean modern animated film aesthetic with smooth matte shading, crisp painted eye highlights, cohesive sculpted hair clumps, and everyday contemporary clothing in matte illustrated fabrics. Inside [NEAT SCENIC CONTEMPORARY LOCATION from image 2 or 3] with simplified painted architectural planes and soft atmospheric depth. [UNIFIED STORY-MOTIVATED LIGHTING in plain color words: natural daylight / golden-hour sunbeams / warm interior lamp / cool twilight rain reflections]. Subtle out-of-focus [FOREGROUND DEPTH ELEMENT] framing [LEFT/RIGHT] edge. [OPTIONAL: Flat hand-drawn 2D gouache accents.] Shallow cinematic depth of field, cohesive matte animated finish.`
 
 ## 5. Good vs. Bad H3 Surface Snippet
-- **BAD:** `A girl holds a glowing orb. Photorealism must not appear. No plastic CG, no particle sim, anime style, dramatic music.`
-- **GOOD:** `Painterly textured 3D animation with matte oil-and-gouache skin planes and visible directional brushstrokes across her jaw and shadow falloff; painted eye highlights; hair sculpted in heavy painted clumps. Moody chiaroscuro lit by one warm tungsten lamp off-left and a bright magenta practical glow climbing from the core onto her chin, framed past dark out-of-focus hanging tools on the left edge. HARD MEDIA SPLIT: flat, jagged hand-drawn 2D magenta energy wisps and painted spark flecks curl off the core on stepped 2s timing while her 3D fingers tighten steadily on the casing.`
+- **BAD:** `A girl holds an umbrella in an old-world cobblestone alley. Photorealism must not appear. No plastic CG, visible dry-brush strokes across cheeks, frayed seams, #1B2A38 shadows, dramatic music.`
+- **GOOD:** `Stylized painterly 3D animation at smooth 24 fps with clean matte sculptural shading, crisp hand-painted eye highlights, cohesive sculpted hair clumps, and everyday contemporary clothing set inside a neat rain-washed city street with simplified painted shopfronts and soft atmospheric depth. Cool twilight overcast fills the street while warm golden storefront light glows across her cheek and coat shoulder, framed past a dark out-of-focus railing on the left edge. HARD MEDIA SPLIT: crisp flat hand-drawn 2D gouache raindrop splashes pop off the umbrella edge on stepped 2s timing while her 3D fingers tighten steadily on the handle.`

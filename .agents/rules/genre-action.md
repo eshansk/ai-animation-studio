@@ -13,7 +13,7 @@ description: Pure planning delta for action (fights, chases, sci-fi/fantasy comb
 - **Hybrid Route (`--route hybrid`):** `route_B_hero` **~50%** (0–15s hook, major 2D-over-3D FX clashes/ignitions [budget **3 takes**], hero wide choreography, climax blow) | `route_A_relay` **~50%** (whip-cuts, weapon-grip/footwork inserts, reaction flashes).
 
 ## 3. Stage-1 Secondary Asset & Palette Accents
-- **Secondary Sheet:** Mandatory **weapon/hero-prop detail sheet** (RGBA cutout via `Qwen-Image 2.1` when isolated) + **Wind-Test battle-scuffed/soot-stained state frame** per lead + unmistakably contrasting rival silhouettes.
+- **Secondary Sheet:** Mandatory **3-view turnaround sheet** (`CHAR_X_turnaround.png`) + **weapon/hero-prop detail sheet** (RGBA cutout via `Qwen-Image 2.1` when isolated) + altered battle-worn state frame per lead (`state_gen_mode: "image"` default on Node A, or vertical 3:4 `"windtest"` fallback) + unmistakably contrasting rival silhouettes.
 - **Chiaroscuro Accent:** Deep industrial teal/charcoal shadows cut by stark directional amber/crimson/electric-magenta rim lights; sweep dark foreground silhouettes (girders, vents, railings) across the lens for velocity.
 
 ## 4. Camera Tendencies & Node-B Overrides

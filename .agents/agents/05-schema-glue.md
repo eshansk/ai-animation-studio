@@ -33,7 +33,7 @@ commandExecutionPolicy: sandbox
   - `muffle_drop` -> `muffle_events[]`: `start_sec = round(global_start_sec + max(0.0, ev.time_sec - audio_trim_in_sec), 3)`, `end_sec = round(min(global_end_sec, start_sec + ev.duration_sec), 3)`, `"lowpass_hz": 420` (range `200..1200`). Omit if `start_sec >= end_sec`.
 - **4-Stem Cinema Mastering & Optical Finish Lock (`AGENTS.md` + `cinematic-scene-craft.md` + `genre-{genre}.md`):**
   - `discard_video_audio: true` (discard H3's 32 kHz audio completely), `sample_rate_hz: 48000`, `channels: 2`, `dialogue_hpf_hz: 80`, `dialogue_target_lufs: -16.0`, `enable_room_reverb: true`, `foley_gain_db: -8.0` (range `-6..-10 dB`), `ambience_gain_db: -26.0` (range `-30..-20 dB`), genre `bgm_duck_db` (`-10.0` romcom / `-8.0` drama / `-9.0` action), `final_target_lufs: -14.0`, `true_peak_dbtp: -1.0`.
-  - `film_finish`: `{"enabled": true, "halation_threshold": 0.75, "halation_strength": 0.65, "grain_strength": 4}` (restrained warm highlight halation protecting chiaroscuro shadows + living 35 mm film grain; subtitles cleanly deferred).
+  - `film_finish`: `{"enabled": true, "halation_threshold": 0.75, "halation_strength": 0.65, "grain_strength": 4}` (restrained warm highlight halation protecting shadow depth + fine 35 mm film grain; subtitles cleanly deferred).
 - **Shorts Grouping (`shorts_group` -> `youtube_package.json`):**
   - Group consecutive shots sharing the same non-null `shorts_group` (`SHORT_01`, `SHORT_02`, ...) from `shot_manifest.json` using their exact `timeline` `global_start_sec` / `global_end_sec`, enforce `20.0 <= (end_sec - start_sec) <= 55.0`, set `crop_focus` (`"center" | "left" | "right"`) for 9:16 vertical export, and populate `new_hook_line` + `loop_point_sec` (`start_sec < loop_point_sec <= end_sec`).
 
@@ -123,9 +123,9 @@ commandExecutionPolicy: sandbox
     "My Worst Rival Stole My Umbrella"
   ],
   "thumbnail": {
-    "concept": "Tight Painted CGI chiaroscuro two-shot: Nadia and Devon glaring sideways under amber lantern rain with deep teal alley shadows behind them.",
+    "concept": "Tight Clean Scenic Painted CGI two-shot: Nadia and Devon glaring sideways under warm golden storefront rain reflections with cool twilight street depth behind them.",
     "text_overlay": "",
-    "frame0_prompt": "Painterly textured 3D animation, prestige-series hybrid look. Tight chiaroscuro close-up of Nadia and Devon shoulder-to-shoulder beneath a dripping dark umbrella, warm amber lantern key light against deep slate-teal rain shadows, visible oil brushstrokes in skin falloff, flat hand-drawn 2D raindrop splashes."
+    "frame0_prompt": "Nadia and Devon shoulder-to-shoulder in a tight 85mm close-up glaring sideways beneath a dripping dark navy umbrella, unified 7.5-head stylized painterly 3D animation with cleanly sculpted facial planes, crisp painted eye highlights, and smooth matte shading. Neat contemporary rain-washed city street softly blurred behind them, warm golden storefront key light against cool slate-blue twilight shadows, flat hand-drawn 2D gouache raindrop splashes, shallow depth of field."
   },
   "description": "Two rival engineers get trapped under one bent umbrella during a midnight downpour — and neither is willing to blink first.",
   "chapters": [

@@ -17,6 +17,7 @@
     "manaswinimadiraju/studio-prep-qwen-image-2-1-vae-bf16",
     "manaswinimadiraju/studio-prep-qwen3-tts-12hz-1-7b-base",
     "manaswinimadiraju/studio-prep-qwen3-tts-tokenizer-12hz",
+    "manaswinimadiraju/studio-prep-loras",
     "manaswinimadiraju/studio-active-job"
   ],
   "competition_sources": [],

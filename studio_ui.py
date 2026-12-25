@@ -36,7 +36,10 @@ import subprocess
 import sys
 import threading
 import time
+import shutil
+import urllib.error
 import urllib.parse
+import urllib.request
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -59,14 +62,18 @@ ACT_NOTES_RX = re.compile(r"^01_bible/act_(\d{2})_notes\.md$")
 ACT_PROMPT_RX = re.compile(r"^01_bible/NEON_PROMPT_2_ACT_(\d{2})\.txt$")
 
 CLOUD_ESTIMATED_SEC: dict[str, int] = {
-    "assets_A": 7 * 60,        # ~5-7 min
-    "assets_B": 20 * 60,       # ~15-25 min
-    "nodeA": 8 * 60,           # ~6-9 min
-    "nodeB_pilot": 30 * 60,    # ~20-40 min
-    "nodeB_retry": 35 * 60,    # ~20-50 min
-    "nodeB_full": 210 * 60,    # ~2.5-4.5 hrs
-    "audio": 11 * 60,          # ~7-14 min
+    "assets_A": 16 * 60,       # ~13-19 min (22-26 multi-angle PNGs: 2x T4 FLUX.2 + Qwen props/states)
+    "assets_B": 42 * 60,       # ~39-43 min (2x T4 parallel 4 clips w/ image states; ~52-56m w/ 2 Wind-Tests)
+    "nodeA": 9 * 60,           # ~7.5-11 min (Dual-LoRA Frame-0 + TTS + GPU-1 work-stealing)
+    "nodeB_pilot": 55 * 60,    # ~45-65 min (2x T4 parallel, 2 shots x 2 takes + ~8m boot + finish)
+    "nodeB_retry": 40 * 60,    # ~30-50 min (2x T4 parallel retries)
+    "nodeB_full": 225 * 60,    # ~3.0-4.5 hrs (2x T4 parallel full Act)
+    "audio": 12 * 60,          # ~9-15 min (1 continuous ACE-Step 1.5 BGM + 28-36 Foley/Ambience stems)
 }
+
+TRYCLOUDFLARE_HOST_RX = re.compile(r"^[a-z0-9][a-z0-9-]{1,80}\.trycloudflare\.com$")
+LIVE_BRIDGE_UI_LOG_RX = re.compile(r"\[LIVE-BRIDGE-UI\]\s+(https?://[^\s]+)")
+_SHUTDOWN_EVENT = threading.Event()
 
 
 def studio_python() -> str:
@@ -274,10 +281,10 @@ def build_project_detail(slug: str) -> dict[str, Any]:
     if assets_dir.exists():
         for ext in ("*.png", "*.jpg", "*.jpeg", "*.webp"):
             for f in sorted(assets_dir.rglob(ext)):
-                if f.is_file():
+                if f.is_file() and "_history" not in f.parts:
                     asset_images.append(_media_entry(pdir, f))
         for f in sorted(assets_dir.rglob("*.mp4")):
-            if f.is_file():
+            if f.is_file() and "_history" not in f.parts:
                 asset_videos.append(_media_entry(pdir, f))
 
     acts_info: list[dict[str, Any]] = []
@@ -287,6 +294,7 @@ def build_project_detail(slug: str) -> dict[str, Any]:
         act_shot_ids = {s["shot_id"] for s in act_shots}
         previs_dir = pdir / "03_previs"
         contact_sheets: list[dict[str, Any]] = []
+        layout_frame0s: list[dict[str, Any]] = []
         placement_maps: list[dict[str, Any]] = []
         previs_videos: list[dict[str, Any]] = []
         if previs_dir.exists():
@@ -294,6 +302,10 @@ def build_project_detail(slug: str) -> dict[str, Any]:
                 sid = png.stem.replace("contact_sheet_", "")
                 if not act_shot_ids or sid in act_shot_ids:
                     contact_sheets.append(_media_entry(pdir, png))
+            for png in sorted(previs_dir.glob("layout_frame0_*.png")):
+                sid = png.stem.replace("layout_frame0_", "")
+                if not act_shot_ids or sid in act_shot_ids:
+                    layout_frame0s.append(_media_entry(pdir, png))
             for png in sorted(previs_dir.glob("placement_map_*.png")):
                 sid = png.stem.replace("placement_map_", "")
                 if not act_shot_ids or sid in act_shot_ids:
@@ -311,9 +323,9 @@ def build_project_detail(slug: str) -> dict[str, Any]:
         qc_path = pdir / "04_renders" / f"act_{act_str}" / "qc_verdict.json"
         qc_data = read_json_safe(qc_path)
 
-        nodea_images = [_media_entry(pdir, f) for f in sorted(nodea_out.rglob("*.png")) if f.is_file()] if nodea_out.exists() else []
-        nodea_audio = [_media_entry(pdir, f) for f in sorted(nodea_out.rglob("*.wav")) if f.is_file()] if nodea_out.exists() else []
-        nodeb_videos = [_media_entry(pdir, f) for f in sorted(nodeb_out.rglob("*.mp4")) if f.is_file()] if nodeb_out.exists() else []
+        nodea_images = [_media_entry(pdir, f) for f in sorted(nodea_out.rglob("*.png")) if f.is_file() and "_history" not in f.parts] if nodea_out.exists() else []
+        nodea_audio = [_media_entry(pdir, f) for f in sorted(nodea_out.rglob("*.wav")) if f.is_file() and "_history" not in f.parts] if nodea_out.exists() else []
+        nodeb_videos = [_media_entry(pdir, f) for f in sorted(nodeb_out.rglob("*.mp4")) if f.is_file() and "_history" not in f.parts] if nodeb_out.exists() else []
 
         acts_info.append({
             "act": act,
@@ -327,6 +339,7 @@ def build_project_detail(slug: str) -> dict[str, Any]:
             "nodea_audio": nodea_audio,
             "nodeb_videos": nodeb_videos,
             "contact_sheets": contact_sheets,
+            "layout_frame0s": layout_frame0s,
             "placement_maps": placement_maps,
             "previs_videos": previs_videos,
             "qc_verdict": {
@@ -435,6 +448,8 @@ def build_cli_argv(payload: dict[str, Any]) -> tuple[list[str], str]:
         argv.append("export-web-skill")
         if payload.get("zip", True):
             argv.append("--zip")
+        if payload.get("sync_rules"):
+            argv.append("--sync-rules")
     elif cmd == "init":
         slug = validate_slug(payload.get("slug", ""))
         genre = str(payload.get("genre", "romcom")).strip()
@@ -609,7 +624,7 @@ def make_step_plan(payload: dict[str, Any], *, cloud_mode: str | None = None) ->
     if cmd == "quota":
         return "Check Antigravity Quota", ["Query agy usage"]
     if cmd == "export-web-skill":
-        return "Export Web Gemini Skill ZIP", ["Sync Rules & Zip"]
+        return "Export Web Gemini Skill ZIP", ["Verify 10-File Skill & Zip"]
     return f"Running {cmd}", ["Executing"]
 
 
@@ -654,6 +669,348 @@ def parse_kaggle_status(text: str) -> str:
     if "queued" in low or "pending" in low:
         return "QUEUED"
     return "UNKNOWN"
+
+
+def _validate_live_bridge_base_url(raw_url: str) -> tuple[str, str | None]:
+    """Strictly validate & normalize a Kaggle Live Review Bridge URL (prevents SSRF!).
+    Accepts either `https://<slug>.trycloudflare.com[/?token=...]` or localhost `http://127.0.0.1:<port>[/?token=...]`.
+    Returns `(clean_base_url, embedded_token_or_none)`."""
+    u = str(raw_url or "").strip()
+    if not u:
+        raise ValueError("Live Bridge URL is empty.")
+    # Allow user to paste an entire `[LIVE-BRIDGE-UI] https://...` log line cleanly!
+    m_emb = re.search(r'''(https?://[^\s\)\]"']+)''', u)
+    if m_emb:
+        u = m_emb.group(1).strip()
+    parsed = urllib.parse.urlsplit(u)
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").lower()
+    if parsed.username or parsed.password:
+        raise ValueError("Live Bridge URL must not contain credentials in authority.")
+    if scheme == "https" and TRYCLOUDFLARE_HOST_RX.match(host):
+        if parsed.port not in (None, 443):
+            raise ValueError("Cloudflare Quick Tunnel must use standard HTTPS port 443.")
+        base = f"https://{host}"
+    elif scheme == "http" and host in ("127.0.0.1", "localhost"):
+        if parsed.port is None or not (1024 <= int(parsed.port) <= 65535):
+            raise ValueError("Local Live Bridge URL must include a valid unprivileged port (1024-65535).")
+        base = f"http://{host}:{int(parsed.port)}"
+    else:
+        raise ValueError(
+            "Untrusted Live Bridge URL blocked for security. Paste the https://<random>.trycloudflare.com/?token=... link from Kaggle logs."
+        )
+    qp = urllib.parse.parse_qs(parsed.query)
+    emb_tok = (qp.get("token") or [""])[0].strip() or None
+    return base, emb_tok
+
+
+class LiveBridgeProxy:
+    """Server-side token-holding proxy + real-time atomic local auto-syncer for Node A v4 & Node B v9 LiveReviewBridge."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.connected = False
+        self.base_url: str | None = None
+        self._token: str = ""
+        self.slug: str | None = None
+        self.act: int = 1
+        self.auto_sync: bool = True
+        self.last_status: dict[str, Any] | None = None
+        self.last_error: str | None = None
+        self._synced_versions: dict[str, int] = {}
+        self._syncing_keys: set[tuple[str, int]] = set()
+        self._synced_files: list[str] = []
+
+    def connect(
+        self,
+        raw_url: str,
+        *,
+        token: str | None = None,
+        slug: str | None = None,
+        act: int = 1,
+        auto_sync: bool = True,
+    ) -> dict[str, Any]:
+        base, emb_tok = _validate_live_bridge_base_url(raw_url)
+        final_tok = (str(token or "").strip() or emb_tok or "").strip()
+        if not final_tok:
+            raise ValueError("Missing session token — paste the full [LIVE-BRIDGE-UI] URL containing ?token=...")
+        clean_slug = validate_slug(slug) if (slug and str(slug).strip()) else None
+        # Verify live connection & auth immediately against upstream `/api/status`
+        status_data = self._upstream_json(base, final_tok, "GET", "/api/status", timeout=12)
+        inferred_slug = clean_slug
+        if not inferred_slug:
+            up_slug = str(status_data.get("project_slug") or "").strip()
+            if up_slug and SLUG_RX.match(up_slug) and (PROJECTS_DIR / up_slug).is_dir():
+                inferred_slug = up_slug
+        with self._lock:
+            self.connected = True
+            self.base_url = base
+            self._token = final_tok
+            self.slug = inferred_slug
+            self.act = max(1, int(act or 1))
+            self.auto_sync = bool(auto_sync)
+            self.last_status = status_data
+            self.last_error = None
+            self._synced_versions = {}
+            self._syncing_keys = set()
+            self._synced_files = []
+        if auto_sync:
+            self._schedule_auto_sync(status_data)
+        return self._decorate_status(status_data)
+
+    def disconnect(self) -> None:
+        with self._lock:
+            self.connected = False
+            self.base_url = None
+            self._token = ""
+            self.last_status = None
+            self.last_error = None
+            self._synced_versions.clear()
+            self._syncing_keys.clear()
+            self._synced_files.clear()
+
+    def set_context(self, *, slug: str | None = None, act: int | None = None, auto_sync: bool | None = None) -> None:
+        with self._lock:
+            if slug and SLUG_RX.match(str(slug).strip()):
+                self.slug = str(slug).strip()
+            if act is not None:
+                self.act = max(1, int(act))
+            if auto_sync is not None:
+                self.auto_sync = bool(auto_sync)
+
+    def public_summary(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "connected": self.connected,
+                "base_url": self.base_url,
+                "slug": self.slug,
+                "act": self.act,
+                "auto_sync": self.auto_sync,
+                "synced_count": len(self._synced_files),
+                "last_error": self.last_error,
+            }
+
+    def _get_conn(self) -> tuple[str, str]:
+        with self._lock:
+            if not self.connected or not self.base_url or not self._token:
+                raise RuntimeError("No live Kaggle review bridge connected.")
+            return self.base_url, self._token
+
+    def _upstream_json(
+        self,
+        base: str,
+        token: str,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        timeout: int = 20,
+    ) -> dict[str, Any]:
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "User-Agent": "studio-ui-proxy/1.0",
+        }
+        data: bytes | None = None
+        if payload is not None:
+            data = json.dumps(payload).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(f"{base}{path}", data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                return json.loads(raw) if raw.strip() else {"ok": True}
+        except urllib.error.HTTPError as exc:
+            err_raw = exc.read().decode("utf-8", errors="replace")
+            try:
+                err_obj = json.loads(err_raw)
+                msg = str(err_obj.get("error") or err_raw)
+            except Exception:
+                msg = err_raw or f"HTTP {exc.code}"
+            err = RuntimeError(msg)
+            setattr(err, "http_status", int(exc.code))
+            raise err from exc
+
+    def _resolve_local_target_dir(self, slug: str, mode: str, act: int) -> Path:
+        pdir = (PROJECTS_DIR / validate_slug(slug)).resolve()
+        act_str = f"{max(1, int(act)):02d}"
+        if mode in ("assets", "assets_nodeB"):
+            return pdir / "02_assets"
+        if mode == "act_prep":
+            return pdir / "04_renders" / f"act_{act_str}" / "nodeA_out"
+        if mode == "act_video":
+            return pdir / "04_renders" / f"act_{act_str}" / "nodeB_out"
+        return pdir / "02_assets"
+
+    def sync_single_asset_to_local(self, fname: str, version: int, *, mode: str | None = None) -> Path | None:
+        if not SAFE_FILENAME_RX.match(fname):
+            raise ValueError(f"Unsafe asset filename: {fname}")
+        base, tok = self._get_conn()
+        with self._lock:
+            slug = self.slug
+            act = self.act
+            m_use = mode or (self.last_status or {}).get("mode") or "assets"
+        if not slug or not (PROJECTS_DIR / slug).is_dir():
+            return None
+        dst_dir = self._resolve_local_target_dir(slug, str(m_use), act)
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        dst = (dst_dir / fname).resolve()
+        if dst_dir.resolve() not in dst.parents:
+            raise PermissionError("Refusing to write synced file outside project folder.")
+
+        req = urllib.request.Request(
+            f"{base}/api/asset/{urllib.parse.quote(fname)}?v={int(version)}",
+            headers={"Authorization": f"Bearer {tok}", "User-Agent": "studio-ui-proxy/1.0"},
+            method="GET",
+        )
+        tmp_dst = dst.parent / f".{dst.stem}.sync.{os.getpid()}.{threading.get_ident()}{dst.suffix}"
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp, tmp_dst.open("wb") as out_fh:
+                shutil.copyfileobj(resp, out_fh, length=262_144)
+            if dst.exists() and dst.stat().st_size > 0 and version > 1:
+                hist_dir = dst_dir / "_history"
+                hist_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(dst, hist_dir / f"{dst.stem}_v{version - 1}{dst.suffix}")
+            os.replace(tmp_dst, dst)
+        finally:
+            if tmp_dst.exists():
+                tmp_dst.unlink(missing_ok=True)
+        with self._lock:
+            self._synced_versions[fname] = int(version)
+            if fname not in self._synced_files:
+                self._synced_files.append(fname)
+        return dst
+
+    def _schedule_auto_sync(self, status_data: dict[str, Any]) -> None:
+        with self._lock:
+            if not (self.connected and self.auto_sync and self.slug):
+                return
+            mode = str(status_data.get("mode") or "assets")
+            to_fetch: list[tuple[str, int]] = []
+            for it in (status_data.get("assets") or []):
+                ver = int(it.get("version") or 1)
+                aid = str(it.get("asset_id") or "")
+                if it.get("ready") and aid and SAFE_FILENAME_RX.match(aid):
+                    if self._synced_versions.get(aid, 0) < ver and (aid, ver) not in self._syncing_keys:
+                        self._syncing_keys.add((aid, ver))
+                        to_fetch.append((aid, ver))
+                png_n = str(it.get("png_name") or "")
+                if it.get("png_ready") and png_n and SAFE_FILENAME_RX.match(png_n):
+                    if self._synced_versions.get(png_n, 0) < ver and (png_n, ver) not in self._syncing_keys:
+                        self._syncing_keys.add((png_n, ver))
+                        to_fetch.append((png_n, ver))
+        if not to_fetch:
+            return
+
+        def _bg() -> None:
+            for fn, v in to_fetch:
+                try:
+                    self.sync_single_asset_to_local(fn, v, mode=mode)
+                except Exception as exc:
+                    print(f"[LIVE-SYNC-WARN] Failed auto-syncing {fn} v{v}: {exc}", flush=True)
+                finally:
+                    with self._lock:
+                        self._syncing_keys.discard((fn, v))
+
+        threading.Thread(target=_bg, daemon=True).start()
+
+    def _decorate_status(self, status_data: dict[str, Any]) -> dict[str, Any]:
+        out = dict(status_data)
+        with self._lock:
+            out["connected"] = self.connected
+            out["base_url"] = self.base_url
+            out["local_slug"] = self.slug
+            out["local_act"] = self.act
+            out["auto_sync"] = self.auto_sync
+            out["synced_versions"] = dict(self._synced_versions)
+            out["synced_count"] = len(self._synced_files)
+        return out
+
+    def fetch_status(self) -> dict[str, Any]:
+        with self._lock:
+            if not self.connected or not self.base_url or not self._token:
+                return {"connected": False, "ok": True}
+            base, tok = self.base_url, self._token
+        try:
+            st = self._upstream_json(base, tok, "GET", "/api/status", timeout=10)
+            with self._lock:
+                self.last_status = st
+                self.last_error = None
+            self._schedule_auto_sync(st)
+            return self._decorate_status(st)
+        except Exception as exc:
+            with self._lock:
+                self.last_error = str(exc)
+            raise
+
+    def forward_post(self, path: str, payload: dict[str, Any], *, timeout: int = 30) -> dict[str, Any]:
+        base, tok = self._get_conn()
+        res = self._upstream_json(base, tok, "POST", path, payload, timeout=timeout)
+        if path == "/api/replace" and res.get("ok"):
+            # Mirror replaced PNG locally too if auto_sync is ON!
+            aid = str(payload.get("asset_id") or "")
+            ver = int(res.get("version") or 2)
+            with self._lock:
+                do_sync = self.auto_sync and bool(self.slug)
+                mode = str((self.last_status or {}).get("mode") or "assets")
+            if do_sync and aid and SAFE_FILENAME_RX.match(aid):
+                threading.Thread(
+                    target=lambda: self._safe_bg_sync(aid, ver, mode),
+                    daemon=True,
+                ).start()
+        return res
+
+    def _safe_bg_sync(self, aid: str, ver: int, mode: str) -> None:
+        try:
+            self.sync_single_asset_to_local(aid, ver, mode=mode)
+        except Exception:
+            pass
+
+    def stream_asset_to_handler(self, handler: BaseHTTPRequestHandler, fname: str, query_v: str = "") -> None:
+        if not SAFE_FILENAME_RX.match(fname):
+            raise PermissionError("Invalid live asset filename.")
+        base, tok = self._get_conn()
+        q = f"?v={urllib.parse.quote(query_v)}" if query_v else ""
+        headers = {"Authorization": f"Bearer {tok}", "User-Agent": "studio-ui-proxy/1.0"}
+        rng = handler.headers.get("Range")
+        if rng:
+            headers["Range"] = rng
+        req = urllib.request.Request(f"{base}/api/asset/{urllib.parse.quote(fname)}{q}", headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                handler.send_response(resp.status)
+                for h_name in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
+                    val = resp.headers.get(h_name)
+                    if val is not None:
+                        handler.send_header(h_name, val)
+                handler.send_header("Cache-Control", "no-store")
+                handler.end_headers()
+                while True:
+                    chunk = resp.read(262_144)
+                    if not chunk:
+                        break
+                    handler.wfile.write(chunk)
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read()
+            handler.send_response(exc.code)
+            handler.send_header("Content-Type", exc.headers.get("Content-Type", "application/json; charset=utf-8"))
+            if exc.headers.get("Content-Range"):
+                handler.send_header("Content-Range", exc.headers.get("Content-Range"))
+            handler.send_header("Content-Length", str(len(err_body)))
+            handler.end_headers()
+            if err_body:
+                handler.wfile.write(err_body)
+
+
+LIVE_BRIDGE = LiveBridgeProxy()
+
+
+def _try_auto_connect_live_bridge(raw_url: str) -> None:
+    try:
+        if not LIVE_BRIDGE.connected:
+            LIVE_BRIDGE.connect(raw_url, slug=LIVE_BRIDGE.slug, act=LIVE_BRIDGE.act, auto_sync=LIVE_BRIDGE.auto_sync)
+            print(f"[UI-LIVE] Auto-connected Live Review Bridge: {LIVE_BRIDGE.base_url}", flush=True)
+    except Exception as exc:
+        print(f"[UI-LIVE-WARN] Auto-connect skipped ({exc})", flush=True)
 
 
 class ProgressTracker:
@@ -751,6 +1108,13 @@ class ProgressTracker:
         cmd = self.command
         up = not is_chain
 
+        m_lb = LIVE_BRIDGE_UI_LOG_RX.search(line)
+        if m_lb:
+            _u = m_lb.group(1)
+            threading.Thread(
+                target=lambda u=_u: _try_auto_connect_live_bridge(u),
+                daemon=True,
+            ).start()
         if "Staging private dataset" in line:
             self.set_step(0, 12, line, indeterminate=False, update_pills=up)
             return
@@ -959,6 +1323,8 @@ class JobRunner:
         cloud_mode = str(payload.get("cloud_mode", "") or "").strip()
         cmd = str(payload.get("command", ""))
 
+        if payload.get("slug"):
+            LIVE_BRIDGE.set_context(slug=str(payload.get("slug")), act=int(payload.get("act") or 1))
         with self._cond:
             self.progress.command = cmd
             self.progress.kaggle_url = resolve_public_kaggle_url(cmd, payload)
@@ -1235,7 +1601,12 @@ class JobRunner:
                 "started_at": self.started_at,
                 "elapsed_sec": round(time.time() - self.started_at, 1) if (self.running and self.started_at) else 0.0,
                 "progress": self.progress.to_dict(),
+                "live_bridge": LIVE_BRIDGE.public_summary(),
             }
+
+    def wake_waiters(self) -> None:
+        with self._cond:
+            self._cond.notify_all()
 
     def wait_for_updates(self, last_seq: int, timeout: float = 1.0) -> tuple[list[tuple[int, str]], dict[str, Any]]:
         with self._cond:
@@ -1251,6 +1622,7 @@ class JobRunner:
                 "started_at": self.started_at,
                 "elapsed_sec": round(time.time() - self.started_at, 1) if (self.running and self.started_at) else 0.0,
                 "progress": self.progress.to_dict(),
+                "live_bridge": LIVE_BRIDGE.public_summary(),
             }
             return new_lines, snap
 
@@ -1479,6 +1851,34 @@ textarea.expanded { min-height: 620px; }
   border-radius: 8px; font-size: 13px; display: none; z-index: 250;
 }
 details summary { cursor: pointer; font-size: 12.5px; color: var(--accent-2); user-select: none; margin-top: 6px; }
+
+/* Persistent Live One-by-One Kaggle Review & Warm Remake Panel (outside #workspace so playback NEVER resets!) */
+.main-scroll { overflow-y: auto; display: flex; flex-direction: column; }
+.workspace { padding: 16px 24px 24px; overflow: visible; }
+.live-panel {
+  margin: 14px 24px 0; background: #121a27; border: 1px solid #35507a;
+  border-radius: var(--radius); padding: 14px 16px; display: none;
+}
+.live-panel.open { display: block; }
+.live-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.live-connect-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; background: #0d131d; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.live-connect-bar input[type="text"] { flex: 1; min-width: 280px; padding: 6px 10px; font-size: 12.5px; }
+.live-hold { background: #1b2844; border: 1px solid #4469bd; border-radius: 8px; padding: 9px 12px; margin-bottom: 10px; display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
+.live-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px; margin-top: 8px; }
+.live-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+.live-card.pending_review { border-color: var(--warn); box-shadow: 0 0 0 1px rgba(232,168,71,.25); }
+.live-card.approved { border-color: #267349; }
+.live-card.rendering, .live-card.remake_queued { border-color: var(--accent-2); }
+.live-card-hd { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); gap: 6px; font-size: 12.5px; font-weight: 700; }
+.live-card-media { background: #080b10; min-height: 175px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 4px; }
+.live-card-media.rgba { background: repeating-conic-gradient(#1f2633 0% 25%, #141923 0% 50%) 50%/18px 18px; }
+.live-card-media img { max-width: 100%; max-height: 240px; object-fit: contain; cursor: zoom-in; display: block; border-radius: 4px; }
+.live-card-media video { width: 100%; max-height: 240px; background: #000; display: block; }
+.live-card-media .wt-frame { width: 100%; max-height: 120px; object-fit: contain; border-top: 1px solid var(--border); background: #fff; margin-top: 4px; }
+.live-card-media audio { width: 100%; }
+.live-script { width: 100%; font-size: 11.5px; color: #cdd8ea; background: #101520; border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; max-height: 92px; overflow: auto; white-space: pre-wrap; margin-top: 6px; }
+.live-card-meta { padding: 6px 10px; font-size: 11.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; }
+.live-card-act { padding: 8px 10px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 </style>
 </head>
 <body>
@@ -1501,13 +1901,52 @@ details summary { cursor: pointer; font-size: 12.5px; color: var(--accent-2); us
     <div class="row">
       <button class="btn sm" onclick="runCmd({command:'doctor'})">Doctor</button>
       <button class="btn sm" onclick="runCmd({command:'quota'})">Quota</button>
-      <button class="btn sm" onclick="runCmd({command:'export-web-skill', zip:true})">Web Skill ZIP</button>
+      <button class="btn sm" title="Verify & zip all 10 locked Web Gemini Skill files (SKILL.md + 01..09) without overwriting verbatim modules" onclick="runCmd({command:'export-web-skill', zip:true})">Web Skill ZIP</button>
     </div>
   </div>
 </aside>
 
 <main>
-  <div id="workspace" class="workspace"></div>
+  <div class="main-scroll">
+    <section id="liveReviewPanel" class="live-panel">
+      <div class="live-head">
+        <div class="row">
+          <span id="liveBridgeDot" class="dot"></span>
+          <strong style="font-size:14px;color:var(--accent);">Live One-by-One Kaggle Review &amp; Warm Remake</strong>
+          <span id="liveBridgeBadge" class="pill">Disconnected</span>
+        </div>
+        <div class="row">
+          <select id="liveModeSel" onchange="liveSetMode(this.value)" style="padding:5px 8px;font-size:12px;">
+            <option value="continuous">Continuous Stream + Warm Remake</option>
+            <option value="pause_each">Strict Pause After Every Asset</option>
+          </select>
+          <label style="font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:4px;">
+            <input id="liveAutoSyncCb" type="checkbox" checked onchange="liveSetAutoSync(this.checked)" /> Auto-Sync to Project
+          </label>
+          <button class="btn sm ok" onclick="liveApprove('*')">Approve All Ready</button>
+          <button class="btn sm" onclick="liveExtend()">+5m Hold</button>
+          <button class="btn sm danger" onclick="liveFinish()">Lock All &amp; Stop Kaggle</button>
+          <button class="btn sm" onclick="toggleLivePanel(false)">Hide</button>
+        </div>
+      </div>
+      <div class="live-connect-bar">
+        <input id="liveBridgeInput" type="text" placeholder="Paste [LIVE-BRIDGE-UI] URL from Kaggle logs: https://....trycloudflare.com/?token=..." />
+        <button class="btn sm primary" onclick="connectLiveBridge()">Connect Live Bridge</button>
+        <button id="liveDiscBtn" class="btn sm danger" onclick="disconnectLiveBridge()" style="display:none;">Disconnect</button>
+      </div>
+      <div id="liveHoldBar" class="live-hold">
+        <span id="liveHoldText"></span>
+        <div class="row">
+          <button class="btn sm" onclick="liveExtend()">+5 min</button>
+          <button class="btn sm danger" onclick="liveFinish()">Lock All &amp; Stop Kaggle</button>
+        </div>
+      </div>
+      <div id="liveStatsLine" style="font-size:12px;color:var(--muted);margin-bottom:6px;">Paste your Kaggle [LIVE-BRIDGE-UI] link above to preview every PNG, WAV &amp; MP4 one-by-one as it completes and send instant warm remakes!</div>
+      <div id="liveGrid" class="live-grid"></div>
+      <input id="liveReplaceFile" type="file" accept="image/png,image/jpeg,image/webp" style="display:none;" onchange="handleLiveReplaceFile(this)" />
+    </section>
+    <div id="workspace" class="workspace"></div>
+  </div>
 
   <section class="live-dock">
     <div class="progress-strip">
@@ -1522,6 +1961,7 @@ details summary { cursor: pointer; font-size: 12.5px; color: var(--accent-2); us
           <span id="progFiles" class="pill ok" style="display:none;"></span>
         </div>
         <div class="row">
+          <button id="liveBridgeToggleBtn" class="btn sm ok" onclick="toggleLivePanel()">⚡ Live Review Bridge</button>
           <a id="kaggleLink" class="btn sm cyan" href="#" target="_blank" style="display:none;">Open Live Kaggle Logs ↗</a>
           <button id="stopBtn" class="btn sm danger" onclick="stopJob()" disabled>Stop</button>
           <button class="btn sm" onclick="clearLog()">Clear</button>
@@ -1564,6 +2004,45 @@ details summary { cursor: pointer; font-size: 12.5px; color: var(--accent-2); us
   </div>
 </div>
 
+<!-- LIVE WARM REMAKE MODAL (NODE A IMAGES / TTS + NODE B VIDEOS) -->
+<div id="liveRemakeModal" class="lightbox" onclick="if(event.target===this) closeLiveRemakeModal()">
+  <div class="doc-modal-box" style="max-width:720px;padding:16px;gap:10px;">
+    <div class="doc-modal-head" style="margin:-16px -16px 6px;">
+      <strong id="lrTitle" style="color:var(--accent);font-size:13.5px;">Warm Remake</strong>
+      <button class="btn sm danger" onclick="closeLiveRemakeModal()">Close (Esc)</button>
+    </div>
+    <div id="lrPromptWrap">
+      <label class="field" style="margin-bottom:8px;">
+        <span>Quick tweak to append (optional)</span>
+        <input id="lrNote" type="text" placeholder="e.g. everyday contemporary olive jacket, crisp jawline, warmer rim light" />
+      </label>
+      <label class="field" style="margin-bottom:6px;">
+        <span>Full Prompt (edit directly if desired)</span>
+        <textarea id="lrPrompt" class="mono" style="min-height:175px;"></textarea>
+      </label>
+      <label id="lrCascadeWrap" style="font-size:12px;color:var(--muted);display:none;align-items:center;gap:6px;margin-top:4px;">
+        <input id="lrCascade" type="checkbox" checked /> Automatically remake dependent views (<code>_turnaround</code>, <code>_secondary</code>, <code>_reverse</code>, <code>_detail</code>, states)
+      </label>
+    </div>
+    <div id="lrTtsWrap" style="display:none;">
+      <label class="field" style="margin-bottom:8px;">
+        <span>Dialogue Lines JSON (edit text, emotion, start_sec)</span>
+        <textarea id="lrLines" class="mono" style="min-height:170px;"></textarea>
+      </label>
+      <label class="field" style="margin-bottom:6px;">
+        <span>Chatterbox Exaggeration (blank = genre default, 0.1–1.2)</span>
+        <input id="lrExag" type="number" step="0.05" min="0.1" max="1.2" style="max-width:160px;" />
+      </label>
+    </div>
+    <div class="row" style="justify-content:space-between;margin-top:6px;">
+      <label style="font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:6px;">
+        Seed (blank = auto-roll): <input id="lrSeed" type="number" style="width:130px;padding:6px 8px;" />
+      </label>
+      <button class="btn primary" onclick="submitLiveRemake()">▶ Send to Warm Kaggle GPU</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast"></div>
 
 <script>
@@ -1583,6 +2062,7 @@ const STATE = {
   expanded: {},        // Tracks Expand / Collapse state per textarea ID
   opts: { s1Fail: false, nbFail: false, nbRetry: false },
   lb: { items: [], idx: 0 },
+  live: { panelOpen: false, connected: false, autoSync: true, cache: {}, sigs: {}, curRemakeId: null, curReplaceId: null, pollTimer: null, lastDone: 0 },
   newForm: {
     slug: 'my-first-film',
     genre: 'romcom',
@@ -1694,6 +2174,10 @@ async function copyDocModal() {
   await copyRawText(window._docModalRaw || '', document.getElementById('docModalTitle').textContent);
 }
 document.addEventListener('keydown', e => {
+  if (document.getElementById('liveRemakeModal').classList.contains('open') && e.key === 'Escape') {
+    closeLiveRemakeModal();
+    return;
+  }
   if (document.getElementById('docModal').classList.contains('open') && e.key === 'Escape') {
     closeDocModal();
     return;
@@ -2091,6 +2575,30 @@ function renderImageGallery(slug, items, galleryKey) {
   </div>`;
 }
 
+function renderStage1AssetGallery(slug, items) {
+  if (!items || !items.length) return '';
+  const chars = [], locs = [], props = [];
+  for (const img of items) {
+    const up = (img.name || '').toUpperCase();
+    if (up.startsWith('CHAR_') || up.startsWith('CROWD_SHEET')) chars.push(img);
+    else if (up.startsWith('PROP_') || up.startsWith('SCALE_REF')) props.push(img);
+    else if (up.startsWith('LOC_') || up.includes('_PLATE') || up.includes('_REVERSE') || up.includes('_DETAIL')) locs.push(img);
+    else props.push(img);
+  }
+  const groups = [
+    { key: 's1_chars', title: 'Characters, Turnarounds, Expressions & States', list: chars },
+    { key: 's1_locs', title: 'Locations (Establishing / Reverse / Detail)', list: locs },
+    { key: 's1_props', title: 'Hero Props, Variants & Scale Refs', list: props },
+  ].filter(g => g.list.length > 0);
+  if (groups.length <= 1) return renderImageGallery(slug, items, 's1_images');
+  return groups.map(g => `
+    <div style="margin-top:10px;">
+      <div class="section-label" style="margin-bottom:6px;">${esc(g.title)} <span class="pill">${g.list.length}</span></div>
+      ${renderImageGallery(slug, g.list, g.key)}
+    </div>
+  `).join('');
+}
+
 function renderVideoGallery(slug, items) {
   if (!items || !items.length) return '';
   return `<div class="video-grid">
@@ -2253,7 +2761,7 @@ function renderProjectView() {
       <summary>Manual Node A / Node B Stage-1 Controls</summary>
       <div class="grid-2" style="margin-top:8px;">
         <div>
-          <div class="section-label">Node A — Turnarounds, Plates & RGBA Props (~5–7m)</div>
+          <div class="section-label">Node A — Multi-Angle Sheets, Plates, Props & States (~13–19m on 2× T4)</div>
           <div class="row">
             <button class="btn sm" onclick="runCmd({command:'assets', slug:'${esc(p.slug)}', node:'A', cloud_mode:'push_watch_pull'})" ${dis}>Run & Watch</button>
             <button class="btn sm cyan" onclick="runCmd({command:'assets', slug:'${esc(p.slug)}', node:'A', cloud_mode:'watch_pull'})" ${dis}>Watch Only</button>
@@ -2262,7 +2770,7 @@ function renderProjectView() {
           </div>
         </div>
         <div>
-          <div class="section-label">Node B — Video Character Sheets & Wind-Tests (~15–25m)</div>
+          <div class="section-label">Node B — Video Character Sheets & Optional 3:4 Wind-Tests (~39–43m for 4 clips; ~52–56m w/ Wind-Tests)</div>
           <div class="row">
             <button class="btn sm" onclick="runCmd({command:'assets', slug:'${esc(p.slug)}', node:'B', cloud_mode:'push_watch_pull', failover_to_a:STATE.opts.s1Fail})" ${dis}>Run & Watch</button>
             <button class="btn sm cyan" onclick="runCmd({command:'assets', slug:'${esc(p.slug)}', node:'B', cloud_mode:'watch_pull', failover_to_a:STATE.opts.s1Fail})" ${dis}>Watch Only</button>
@@ -2275,7 +2783,7 @@ function renderProjectView() {
 
     ${p.asset_images.length ? `
       <div class="section-label" style="margin-top:12px;">Stage-1 Visual Assets (Click any image to zoom fullscreen)</div>
-      ${renderImageGallery(p.slug, p.asset_images, 's1_images')}
+      ${renderStage1AssetGallery(p.slug, p.asset_images)}
     ` : ''}
     ${p.asset_videos.length ? `
       <div class="section-label" style="margin-top:14px;">Stage-1 Living Character Sheets & Wind-Test Clips (Playable)</div>
@@ -2309,7 +2817,7 @@ function renderProjectView() {
           <button class="btn sm" onclick="runCmd({command:'previs', slug:'${esc(p.slug)}', act:${act.act}})" ${dis}>Previs Only</button>
         </div>
       </div>
-      ${act.contact_sheets.length || act.placement_maps.length ? renderImageGallery(p.slug, [...act.contact_sheets, ...act.placement_maps], `previs_img_${act.act}`) : ''}
+      ${act.contact_sheets.length || (act.layout_frame0s && act.layout_frame0s.length) || act.placement_maps.length ? renderImageGallery(p.slug, [...act.contact_sheets, ...(act.layout_frame0s || []), ...act.placement_maps], `previs_img_${act.act}`) : ''}
       ${act.previs_videos.length ? `<details><summary>Preview ${act.previs_videos.length} C++20 Layout / Depth MP4(s)</summary>${renderVideoGallery(p.slug, act.previs_videos)}</details>` : ''}
     </div>
 
@@ -2427,7 +2935,7 @@ function renderProjectView() {
       <span class="pill ${p.audio_files.length ? 'ok' : ''}">${p.audio_files.length} Audio Stems</span>
       <span class="pill ${p.master_mp4s.length ? 'ok' : ''}">${p.master_mp4s.length ? 'Master Ready!' : 'Pending'}</span>
     </h3>
-    <p class="subtext">Once all Acts pass QC, click <strong>Auto-Finish Film</strong> to generate 24 fps Foley + continuous ACE-Step 1.5 felt-piano score + Stem-4 ambience loops on Node A, then automatically master your <code>1920×1088</code> cinema MP4 (-14 LUFS) and <code>1080×1920</code> vertical Shorts locally.</p>
+    <p class="subtext">Once all Acts pass QC, click <strong>Auto-Finish Film</strong> to generate 24 fps Foley + continuous pure-instrumental ACE-Step 1.5 score + Stem-4 ambience loops on Node A, then automatically master your <code>1920×1088</code> cinema MP4 (-14 LUFS) and <code>1080×1920</code> vertical Shorts locally.</p>
     <div class="row" style="margin-bottom:10px;">
       <button class="btn primary" ${dis} onclick="runCmd({
         title: 'Auto-Finish Film (Phase-4 Audio → Final Master MP4 & Shorts)',
@@ -2526,6 +3034,10 @@ function renderWorkspace(isBackgroundRefresh = false) {
     const ae = document.activeElement;
     if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.tagName === 'SELECT')) {
       return; // Never interrupt active typing/pasting during background file-watcher refresh!
+    }
+    const ws = document.getElementById('workspace');
+    if (ws && Array.from(ws.querySelectorAll('video, audio')).some(m => !m.paused && !m.ended)) {
+      return; // Never wipe DOM while a user is watching/listening to a clip!
     }
   }
   document.getElementById('workspace').innerHTML = STATE.view === 'project' ? renderProjectView() : renderNewFilmView();
@@ -2651,6 +3163,12 @@ function connectSSE() {
     }
     renderProgressDock(msg);
 
+    if (msg.live_bridge && msg.live_bridge.connected && !STATE.live.connected) {
+      STATE.live.connected = true;
+      toggleLivePanel(true);
+      startLivePolling();
+      pollLiveBridge();
+    }
     const fc = (msg.progress && msg.progress.files_created_count) || 0;
     if (STATE.running && fc > STATE.lastFilesCount && STATE.view === 'project' && STATE.slug) {
       STATE.lastFilesCount = fc;
@@ -2675,8 +3193,363 @@ function connectSSE() {
   };
 }
 
+// ==================== LIVE ONE-BY-ONE REVIEW & WARM REMAKE CLIENT ====================
+function toggleLivePanel(forceState) {
+  const next = typeof forceState === 'boolean' ? forceState : !STATE.live.panelOpen;
+  STATE.live.panelOpen = next;
+  const el = document.getElementById('liveReviewPanel');
+  if (el) el.classList.toggle('open', next);
+  if (next && STATE.live.connected) pollLiveBridge();
+}
+
+function liveAssetUrl(fname, ver) {
+  return `/api/live/asset/${encodeURIComponent(fname)}?v=${encodeURIComponent(ver || 1)}`;
+}
+
+async function connectLiveBridge() {
+  const inp = document.getElementById('liveBridgeInput');
+  const raw = inp ? inp.value.trim() : '';
+  if (!raw) return toast('Paste the [LIVE-BRIDGE-UI] URL from your Kaggle logs first.');
+  try {
+    const res = await api('/api/live/connect', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        url: raw,
+        slug: STATE.slug || '',
+        act: STATE.activeAct || 1,
+        auto_sync: !!STATE.live.autoSync,
+      }),
+    });
+    STATE.live.connected = true;
+    STATE.live.sigs = {};
+    STATE.live.cache = {};
+    STATE.live.lastDone = 0;
+    document.getElementById('liveGrid').innerHTML = '';
+    if (inp) inp.value = '';
+    toggleLivePanel(true);
+    applyLiveStatus(res);
+    startLivePolling();
+    toast('Connected to Live Kaggle Review Bridge!');
+  } catch (e) {
+    toast('Live Bridge connect failed: ' + e.message);
+  }
+}
+
+async function disconnectLiveBridge() {
+  try { await api('/api/live/disconnect', { method: 'POST' }); } catch (_) {}
+  STATE.live.connected = false;
+  STATE.live.sigs = {};
+  STATE.live.cache = {};
+  stopLivePolling();
+  document.getElementById('liveBridgeDot').className = 'dot';
+  document.getElementById('liveBridgeBadge').className = 'pill';
+  document.getElementById('liveBridgeBadge').textContent = 'Disconnected';
+  document.getElementById('liveDiscBtn').style.display = 'none';
+  document.getElementById('liveHoldBar').style.display = 'none';
+  document.getElementById('liveStatsLine').textContent = 'Disconnected from Live Review Bridge.';
+  toast('Disconnected Live Review Bridge.');
+}
+
+function startLivePolling() {
+  stopLivePolling();
+  STATE.live.pollTimer = setInterval(() => {
+    if (STATE.live.connected) pollLiveBridge();
+  }, 3000);
+}
+
+function stopLivePolling() {
+  if (STATE.live.pollTimer) {
+    clearInterval(STATE.live.pollTimer);
+    STATE.live.pollTimer = null;
+  }
+}
+
+async function pollLiveBridge() {
+  try {
+    const st = await api('/api/live/status');
+    if (!st.connected) {
+      STATE.live.connected = false;
+      stopLivePolling();
+      return;
+    }
+    STATE.live.connected = true;
+    applyLiveStatus(st);
+  } catch (e) {
+    const badge = document.getElementById('liveBridgeBadge');
+    if (badge) { badge.className = 'pill warn'; badge.textContent = 'Reconnecting...'; }
+  }
+}
+
+function applyLiveStatus(st) {
+  const dot = document.getElementById('liveBridgeDot');
+  const badge = document.getElementById('liveBridgeBadge');
+  const disc = document.getElementById('liveDiscBtn');
+  const btn = document.getElementById('liveBridgeToggleBtn');
+  dot.className = 'dot live';
+  badge.className = 'pill ok';
+  badge.textContent = `${st.mode || 'live'} · ${st.done_count || 0}/${st.total_count || 0} ready`;
+  disc.style.display = 'inline-flex';
+  if (btn) btn.textContent = `⚡ Live Review (${st.done_count || 0}/${st.total_count || 0})`;
+
+  const sel = document.getElementById('liveModeSel');
+  if (sel && st.review_mode) sel.value = st.review_mode;
+  const asCb = document.getElementById('liveAutoSyncCb');
+  if (asCb && typeof st.auto_sync === 'boolean') { asCb.checked = st.auto_sync; STATE.live.autoSync = st.auto_sync; }
+
+  const syncedCnt = st.synced_count || 0;
+  document.getElementById('liveStatsLine').textContent =
+    `${st.project_slug || st.local_slug || 'studio'} | ${st.strategy || ''} | Active GPUs: ${st.active_count ?? 0} | ` +
+    `GPU: ${st.gpu_util ?? '?'}% | VRAM: ${st.vram_mb ?? '?'} MB | RAM free: ${st.ram_avail_gb ?? '?'} GB | ` +
+    `Remakes queued: ${st.remakes_queued ?? 0} | Local synced: ${syncedCnt}` +
+    (st.paused_for_review ? ' | ⏸ PAUSED waiting for Approve / Remake' : '');
+
+  const hb = document.getElementById('liveHoldBar');
+  if (st.in_review_hold && !st.finish_requested) {
+    hb.style.display = 'flex';
+    const rem = Math.max(0, Math.floor(st.hold_remaining_sec || 0));
+    const m = Math.floor(rem / 60), s = rem % 60;
+    document.getElementById('liveHoldText').textContent =
+      `All assets ready! Warm Kaggle GPUs holding for ${m}:${String(s).padStart(2,'0')} — Remake/Replace any asset or Lock All & Stop Kaggle.`;
+  } else {
+    hb.style.display = 'none';
+  }
+
+  const syncedMap = st.synced_versions || {};
+  const assets = st.assets || [];
+  for (const it of assets) {
+    STATE.live.cache[it.asset_id] = it;
+    renderLiveCard(it, syncedMap);
+  }
+
+  if ((st.done_count || 0) > STATE.live.lastDone) {
+    const prev = STATE.live.lastDone;
+    STATE.live.lastDone = st.done_count || 0;
+    if (prev > 0) toast(`Live asset ready (${st.done_count}/${st.total_count})!`);
+    if (STATE.view === 'project' && STATE.slug && syncedCnt > 0) {
+      loadProject(STATE.slug, true, true).catch(() => {});
+    }
+  }
+}
+
+function renderLiveCard(it, syncedMap) {
+  const grid = document.getElementById('liveGrid');
+  let el = document.getElementById('live-card-' + it.asset_id);
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'live-card-' + it.asset_id;
+    grid.appendChild(el);
+  }
+  const syncedVer = syncedMap[it.asset_id] || 0;
+  const sig = JSON.stringify([it.status, it.version, it.seed, it.wall_sec, it.port, it.ready, it.png_ready, it.error, it.replaced, syncedVer >= (it.version || 1)]);
+  if (STATE.live.sigs[it.asset_id] === sig) return;
+  STATE.live.sigs[it.asset_id] = sig;
+
+  el.className = 'live-card ' + (it.status || 'queued');
+  const isAudio = it.media_type === 'audio' || /\.wav$/i.test(it.asset_id);
+  const isVideo = it.media_type === 'video' || /\.(mp4|webm|mov)$/i.test(it.asset_id);
+  const isImage = !isAudio && !isVideo;
+
+  let media = '';
+  if (it.ready) {
+    const u = liveAssetUrl(it.asset_id, it.version);
+    if (isAudio) {
+      const linesTxt = (it.dialogue_lines || []).map(l => `[${l.start_sec ?? 0}s] ${l.speaker} (${l.emotion || 'neutral'}): ${l.text}`).join('\n');
+      media = `<div style="width:100%;padding:8px;"><audio controls preload="metadata" src="${esc(u)}"></audio><div class="live-script">${esc(linesTxt || '(dialogue audio)')}</div></div>`;
+    } else if (isVideo) {
+      media = `<video controls playsinline preload="metadata" src="${esc(u)}"></video>` +
+              (it.png_ready && it.png_name ? `<img class="wt-frame" src="${esc(liveAssetUrl(it.png_name, it.version))}" alt="Settled frame" onclick="openLiveZoom(this.src, '${esc(it.png_name)}')" />` : '');
+    } else {
+      media = `<img src="${esc(u)}" alt="${esc(it.asset_id)}" onclick="openLiveZoom(this.src, '${esc(it.asset_id)}')" />`;
+    }
+  } else {
+    const txt = it.status === 'rendering'
+      ? `Generating on ${isAudio ? 'GPU 1 TTS' : ('GPU :' + (it.port || 8188))}...`
+      : (it.status === 'remake_queued' ? 'Warm remake queued (priority front)...' : 'Waiting in queue...');
+    media = `<div style="color:var(--muted);font-size:12px;padding:24px;text-align:center;">${esc(txt)}</div>`;
+  }
+
+  const stCls = it.status === 'approved' ? 'ok' : (it.status === 'pending_review' ? 'warn' : (it.status === 'error' ? 'err' : 'active'));
+  const canAct = it.ready && it.status !== 'rendering' && it.status !== 'remake_queued';
+  const repBtn = isImage ? `<button class="btn sm cyan" data-id="${esc(it.asset_id)}" onclick="triggerLiveReplace(this.dataset.id)">Replace PNG</button>` : '';
+  const syncBadge = syncedVer >= (it.version || 1) ? `<span class="pill ok">Synced</span>` : '';
+
+  el.innerHTML =
+    `<div class="live-card-hd"><span style="overflow:hidden;text-overflow:ellipsis;" title="${esc(it.asset_id)}">${esc(it.asset_id)}</span><span class="pill ${stCls}">${esc((it.status || 'queued').replace('_', ' '))}</span></div>` +
+    `<div class="live-card-media${it.is_rgba ? ' rgba' : ''}">${media}</div>` +
+    `<div class="live-card-meta"><span>v${it.version || 1}</span><span>seed ${it.seed ?? '-'}</span>${it.model_family ? `<span>${esc(it.model_family)}</span>` : ''}${it.port ? `<span>GPU :${it.port}</span>` : ''}${it.wall_sec ? `<span>${it.wall_sec}s</span>` : ''}${syncBadge}</div>` +
+    `<div class="live-card-act">${canAct ? `<button class="btn sm ok" data-id="${esc(it.asset_id)}" onclick="liveApprove(this.dataset.id)">✓ Approve</button><button class="btn sm primary" data-id="${esc(it.asset_id)}" onclick="openLiveRemakeModal(this.dataset.id)">↻ Remake</button>${repBtn}<a class="btn sm" href="${esc(liveAssetUrl(it.asset_id, it.version))}" download="${esc(it.asset_id)}">↓</a>` : `<span style="font-size:11.5px;color:var(--muted);">Controls unlock when asset finishes</span>`}</div>`;
+}
+
+function openLiveZoom(srcUrl, caption) {
+  document.getElementById('lbImg').src = srcUrl;
+  document.getElementById('lbRaw').href = srcUrl;
+  document.getElementById('lbCaption').textContent = caption;
+  STATE.lb = { items: [], idx: 0 };
+  document.getElementById('lightbox').classList.add('open');
+}
+
+function openLiveRemakeModal(assetId) {
+  const it = STATE.live.cache[assetId];
+  if (!it) return;
+  STATE.live.curRemakeId = assetId;
+  const isAudio = it.media_type === 'audio' || /\.wav$/i.test(assetId);
+  document.getElementById('lrTitle').textContent = `Warm Remake: ${assetId} (current v${it.version || 1}, seed ${it.seed})`;
+  document.getElementById('lrPromptWrap').style.display = isAudio ? 'none' : 'block';
+  document.getElementById('lrTtsWrap').style.display = isAudio ? 'block' : 'none';
+  if (isAudio) {
+    document.getElementById('lrLines').value = JSON.stringify(it.dialogue_lines || [], null, 2);
+    document.getElementById('lrExag').value = '';
+  } else {
+    document.getElementById('lrNote').value = '';
+    document.getElementById('lrPrompt').value = it.prompt || '';
+    const hasDependents = /(_clean|_plate)\.png$|^PROP_\d+\.png$/i.test(assetId);
+    document.getElementById('lrCascadeWrap').style.display = hasDependents ? 'flex' : 'none';
+    document.getElementById('lrCascade').checked = true;
+  }
+  document.getElementById('lrSeed').value = '';
+  document.getElementById('liveRemakeModal').classList.add('open');
+}
+
+function closeLiveRemakeModal() {
+  document.getElementById('liveRemakeModal').classList.remove('open');
+  STATE.live.curRemakeId = null;
+}
+
+async function submitLiveRemake() {
+  const id = STATE.live.curRemakeId;
+  if (!id) return;
+  const it = STATE.live.cache[id];
+  const isAudio = it && (it.media_type === 'audio' || /\.wav$/i.test(id));
+  const body = { asset_id: id };
+  const sv = document.getElementById('lrSeed').value.trim();
+  if (sv !== '') body.seed = parseInt(sv, 10);
+  if (isAudio) {
+    try { body.dialogue_lines = JSON.parse(document.getElementById('lrLines').value); }
+    catch (e) { return toast('Invalid Dialogue Lines JSON: ' + e.message); }
+    const ev = document.getElementById('lrExag').value.trim();
+    if (ev !== '') body.exaggeration = parseFloat(ev);
+  } else {
+    body.prompt = document.getElementById('lrPrompt').value;
+    body.prompt_append = document.getElementById('lrNote').value;
+    body.cascade_secondary = document.getElementById('lrCascade').checked;
+  }
+  try {
+    const res = await api('/api/live/remake', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    closeLiveRemakeModal();
+    toast(`Queued warm remake ${id} -> v${res.version} (seed ${res.seed})`);
+    pollLiveBridge();
+  } catch (e) {
+    toast('Remake error: ' + e.message);
+  }
+}
+
+function triggerLiveReplace(assetId) {
+  STATE.live.curReplaceId = assetId;
+  const inp = document.getElementById('liveReplaceFile');
+  inp.value = '';
+  inp.click();
+}
+
+async function handleLiveReplaceFile(inp) {
+  const f = inp.files && inp.files[0];
+  const id = STATE.live.curReplaceId;
+  STATE.live.curReplaceId = null;
+  if (!f || !id) return;
+  try {
+    const buf = await f.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 8192) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    }
+    const res = await api('/api/live/replace', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ asset_id: id, image_b64: btoa(bin), cascade_secondary: true }),
+    });
+    toast(`Replaced ${id} (v${res.version})${res.cascaded_secondary ? ' + auto-remaking dependent views!' : ''}`);
+    pollLiveBridge();
+  } catch (e) {
+    toast('Replace PNG error: ' + e.message);
+  }
+}
+
+async function liveApprove(assetId) {
+  try {
+    await api('/api/live/approve', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ asset_id: assetId }),
+    });
+    toast(assetId === '*' ? 'Approved all ready live assets!' : `Approved ${assetId}`);
+    pollLiveBridge();
+  } catch (e) { toast(e.message); }
+}
+
+async function liveSetAutoSync(enabled) {
+  STATE.live.autoSync = !!enabled;
+  if (!STATE.live.connected) return;
+  try {
+    await api('/api/live/context', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ auto_sync: !!enabled, slug: STATE.slug || '', act: STATE.activeAct || 1 }),
+    });
+    toast(enabled ? 'Auto-Sync to project folder ON' : 'Auto-Sync paused');
+  } catch (e) { toast(e.message); }
+}
+
+async function liveSetMode(mode) {
+  try {
+    await api('/api/live/mode', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ review_mode: mode }),
+    });
+    toast(`Live review pacing: ${mode}`);
+    pollLiveBridge();
+  } catch (e) { toast(e.message); }
+}
+
+async function liveExtend() {
+  try {
+    await api('/api/live/extend', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ seconds: 300 }),
+    });
+    toast('Extended warm Kaggle review hold by +5 min!');
+    pollLiveBridge();
+  } catch (e) { toast(e.message); }
+}
+
+async function liveFinish() {
+  if (!confirm('Lock all current live assets and stop the Kaggle GPU session cleanly?')) return;
+  try {
+    await api('/api/live/finish', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: '{}',
+    });
+    toast('Sent Lock All & Stop Kaggle!');
+    pollLiveBridge();
+  } catch (e) { toast(e.message); }
+}
+
 connectSSE();
-loadOverview();
+loadOverview().then(() => {
+  if (STATE.overview && STATE.overview.live_bridge && STATE.overview.live_bridge.connected) {
+    STATE.live.connected = true;
+    toggleLivePanel(true);
+    startLivePolling();
+    pollLiveBridge();
+  }
+});
 </script>
 </body>
 </html>
@@ -2710,14 +3583,15 @@ class StudioUIHandler(BaseHTTPRequestHandler):
         status = HTTPStatus.OK
 
         if range_hdr and size > 0:
-            m = re.match(r"^bytes=(\d*)-(\d*)$", range_hdr.strip())
-            if m:
+            first_rng = range_hdr.strip().split(",", 1)[0].strip()
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", first_rng)
+            if m and (m.group(1) or m.group(2)):
                 s_str, e_str = m.group(1), m.group(2)
                 if s_str and e_str:
                     start, end = int(s_str), min(size - 1, int(e_str))
                 elif s_str:
                     start = int(s_str)
-                elif e_str:
+                else:
                     start = max(0, size - int(e_str))
                 if start > end or start >= size:
                     self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
@@ -2801,6 +3675,7 @@ class StudioUIHandler(BaseHTTPRequestHandler):
                     "projects": list_projects(),
                     "voices": list_voice_files(),
                     "job": JOB_RUNNER.snapshot(),
+                    "live_bridge": LIVE_BRIDGE.public_summary(),
                 })
                 return
 
@@ -2817,9 +3692,11 @@ class StudioUIHandler(BaseHTTPRequestHandler):
                     last_seq = init_lines[-1][0]
                 self.wfile.write(f"data: {json.dumps({**snap, 'lines': [t for _, t in init_lines]})}\n\n".encode("utf-8"))
                 self.wfile.flush()
-                while True:
-                    timeout = 1.0 if JOB_RUNNER.running else 10.0
+                while not _SHUTDOWN_EVENT.is_set():
+                    timeout = 1.0 if JOB_RUNNER.running else 2.0
                     new_lines, snap = JOB_RUNNER.wait_for_updates(last_seq, timeout=timeout)
+                    if _SHUTDOWN_EVENT.is_set():
+                        break
                     if new_lines:
                         last_seq = new_lines[-1][0]
                         self.wfile.write(f"data: {json.dumps({**snap, 'lines': [t for _, t in new_lines]})}\n\n".encode("utf-8"))
@@ -2828,6 +3705,7 @@ class StudioUIHandler(BaseHTTPRequestHandler):
                     else:
                         self.wfile.write(b": keep-alive\n\n")
                     self.wfile.flush()
+                self.close_connection = True
                 return
 
             m_voice = re.match(r"^/api/voices/([^/]+)$", path)
@@ -2881,6 +3759,16 @@ class StudioUIHandler(BaseHTTPRequestHandler):
                 self._serve_media_with_ranges(target)
                 return
 
+            if path == "/api/live/status":
+                self._send_json(LIVE_BRIDGE.fetch_status())
+                return
+
+            m_la = re.match(r"^/api/live/asset/([^/]+)$", path)
+            if m_la:
+                fname = urllib.parse.unquote(m_la.group(1))
+                LIVE_BRIDGE.stream_asset_to_handler(self, fname, query_v=(qs.get("v") or [""])[0])
+                return
+
             self._send_json({"error": "Not found"}, status=404)
         except (BrokenPipeError, ConnectionResetError):
             return
@@ -2889,7 +3777,7 @@ class StudioUIHandler(BaseHTTPRequestHandler):
         except PermissionError as exc:
             self._send_json({"error": str(exc)}, status=403)
         except Exception as exc:
-            self._send_json({"error": str(exc)}, status=400)
+            self._send_json({"error": str(exc)}, status=int(getattr(exc, "http_status", 400)))
 
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
@@ -2904,6 +3792,54 @@ class StudioUIHandler(BaseHTTPRequestHandler):
             if path == "/api/stop":
                 stopped = JOB_RUNNER.stop()
                 self._send_json({"ok": True, "stopped": stopped})
+                return
+
+            if path == "/api/live/connect":
+                body = self._read_json_body(max_bytes=200_000)
+                st = LIVE_BRIDGE.connect(
+                    str(body.get("url") or ""),
+                    token=body.get("token"),
+                    slug=body.get("slug"),
+                    act=int(body.get("act") or 1),
+                    auto_sync=bool(body.get("auto_sync", True)),
+                )
+                self._send_json(st)
+                return
+
+            if path == "/api/live/disconnect":
+                LIVE_BRIDGE.disconnect()
+                self._send_json({"ok": True, "connected": False})
+                return
+
+            if path == "/api/live/context":
+                body = self._read_json_body(max_bytes=64_000)
+                LIVE_BRIDGE.set_context(
+                    slug=(str(body.get("slug")).strip() if body.get("slug") else None),
+                    act=(int(body["act"]) if body.get("act") is not None else None),
+                    auto_sync=(bool(body["auto_sync"]) if "auto_sync" in body else None),
+                )
+                self._send_json({"ok": True, **LIVE_BRIDGE.public_summary()})
+                return
+
+            if path in ("/api/live/approve", "/api/live/remake", "/api/live/mode", "/api/live/extend", "/api/live/finish"):
+                body = self._read_json_body(max_bytes=512_000)
+                up_path = "/api/" + path.rsplit("/", 1)[1]
+                self._send_json(LIVE_BRIDGE.forward_post(up_path, body, timeout=25))
+                return
+
+            if path == "/api/live/replace":
+                body = self._read_json_body(max_bytes=36_000_000)
+                self._send_json(LIVE_BRIDGE.forward_post("/api/replace", body, timeout=45))
+                return
+
+            if path == "/api/live/sync-local":
+                body = self._read_json_body(max_bytes=200_000)
+                aid = str(body.get("asset_id") or "").strip()
+                ver = int(body.get("version") or 1)
+                if not aid:
+                    raise ValueError("Missing asset_id.")
+                saved = LIVE_BRIDGE.sync_single_asset_to_local(aid, ver)
+                self._send_json({"ok": True, "saved": str(saved) if saved else None})
                 return
 
             m_save = re.match(r"^/api/project/([^/]+)/save-text$", path)
@@ -2966,8 +3902,10 @@ class StudioUIHandler(BaseHTTPRequestHandler):
                 if isinstance(am, dict):
                     stem = Path(fname).stem
                     rel_val = f"02_assets/{fname}"
-                    for bucket, suffixes in (("characters", ("_clean", "")), ("locations", ("_plate", "")), ("props", ("",))):
-                        for item in am.get(bucket, []):
+                    for bucket, suffixes in (("characters", ("_clean", "")), ("locations", ("_plate", "")), ("props", ("",)), ("scale_refs", ("",))):
+                        for item in (am.get(bucket) or []):
+                            if not isinstance(item, dict):
+                                continue
                             aid = str(item.get("id", ""))
                             if aid and any(stem == f"{aid}{sf}" for sf in suffixes):
                                 item["user_supplied_file"] = rel_val
@@ -2991,7 +3929,12 @@ class StudioUIHandler(BaseHTTPRequestHandler):
         except FileNotFoundError as exc:
             self._send_json({"error": str(exc)}, status=404)
         except Exception as exc:
-            self._send_json({"error": str(exc)}, status=400)
+            self._send_json({"error": str(exc)}, status=int(getattr(exc, "http_status", 400)))
+
+
+class _StudioHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
 
 
 def main() -> int:
@@ -3005,7 +3948,8 @@ def main() -> int:
         print(f"[ERROR] run_studio.py not found next to {Path(__file__).name}. Place studio_ui.py inside ai-animation-studio/.")
         return 1
 
-    server = ThreadingHTTPServer((args.host, args.port), StudioUIHandler)
+    _SHUTDOWN_EVENT.clear()
+    server = _StudioHTTPServer((args.host, args.port), StudioUIHandler)
     url = f"http://{args.host}:{args.port}/"
     print("=== AI Animation Studio Automated Live Control Panel ===")
     print(f"  URL:  {url}")
@@ -3020,6 +3964,9 @@ def main() -> int:
     except KeyboardInterrupt:
         print("\n[UI] Shutting down...")
     finally:
+        _SHUTDOWN_EVENT.set()
+        JOB_RUNNER.wake_waiters()
+        LIVE_BRIDGE.disconnect()
         JOB_RUNNER.stop()
         server.server_close()
     return 0
