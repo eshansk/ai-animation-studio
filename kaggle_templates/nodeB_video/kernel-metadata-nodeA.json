@@ -1,5 +1,5 @@
 {
-  "id": "REPLACE_NODEA_USERNAME/studio-nodeb-video",
+  "id": "manaswinimadiraju/studio-nodeb-video",
   "title": "studio-nodeb-video",
   "code_file": "nodeB_video.ipynb",
   "language": "python",
@@ -9,8 +9,8 @@
   "enable_tpu": false,
   "enable_internet": true,
   "dataset_sources": [
-    "REPLACE_NODEB_USERNAME/studio-video-h3-weights",
-    "REPLACE_NODEA_USERNAME/studio-active-job"
+    "eshansk014/studio-video-h3-weights",
+    "manaswinimadiraju/studio-active-job"
   ],
   "competition_sources": [],
   "kernel_sources": [],

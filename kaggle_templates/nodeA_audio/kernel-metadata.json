@@ -1,5 +1,5 @@
 {
-  "id": "REPLACE_NODEA_USERNAME/studio-nodea-audio",
+  "id": "manaswinimadiraju/studio-nodea-audio",
   "title": "studio-nodea-audio",
   "code_file": "nodeA_audio.ipynb",
   "language": "python",
@@ -9,8 +9,11 @@
   "enable_tpu": false,
   "enable_internet": true,
   "dataset_sources": [
-    "REPLACE_NODEA_USERNAME/studio-prep-audio-weights",
-    "REPLACE_NODEA_USERNAME/studio-active-job"
+    "manaswinimadiraju/studio-prep-ace-step-1-5-turbo-aio",
+    "manaswinimadiraju/studio-prep-hunyuanvideo-foley-fp8-e4m3fn",
+    "manaswinimadiraju/studio-prep-vae-128d-48k-fp16",
+    "manaswinimadiraju/studio-prep-synchformer-state-dict-fp16",
+    "manaswinimadiraju/studio-active-job"
   ],
   "competition_sources": [],
   "kernel_sources": [],

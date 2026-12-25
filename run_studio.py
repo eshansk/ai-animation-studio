@@ -713,7 +713,8 @@ def build_neon_prompt_1_bible(pdir: Path, state: dict[str, Any]) -> Path:
         if ref_video_md.strip() else ""
     )
 
-    pack = f"""# WEB GEMINI 4 NEON (HIGH) — PROMPT 1: MASTER STORY & ASSET BIBLE
+    pack = f"""@studio-showrunner-director
+# WEB GEMINI 4 NEON (HIGH) — PROMPT 1: MASTER STORY & ASSET BIBLE
 # Project: {slug} | Genre: {genre} | Target Length: ~{dur_min} minutes (~{dur_min} Acts, ~{dur_min * 11} shots)
 
 You are the Creative Showrunner & Story Architect for a prestige **Painted CGI** animated short film.
@@ -751,6 +752,9 @@ Save your complete reply as `projects/{slug}/01_bible/master_bible.md`.
 ### 8. Authoritative Shorts Extraction Rules (`yt-shorts/SKILL.md`)
 {yt_shorts_guidance}
 
+- **Hard Frame-Grid & Route Lock:** Every narrative shot's frame count MUST be strictly in `{{124, 158, 175, 209}}` (24 fps `17k + 5`; NEVER `107f` or `141f`), and every shot's route assignment MUST match this project's `route_policy` (`{state["route_policy"]}` — `A`, `B`, or `hybrid`).
+- Setting Era: Assume an everyday contemporary world (2000s–present) unless the story explicitly requests a historical, vintage, or fantasy era. Add only a subtle, brief cue so visuals do not drift vintage or antique—do not name specific years, introduce unrequested gadgets, or over-detail modern props.
+
 ## REQUIRED OUTPUT SECTIONS IN `master_bible.md`
 1. `## LOGLINE & RETENTION ARC` (0:00–0:15 hook, 0:15–0:35 turn, 30–45 s pattern interrupts, information asymmetry clue, climax + 2–4 s twist button).
 2. `## HOOKS` (Draft exactly **5 opening hooks** using **5 distinct formulas** from `yt-script/hooks.json` above, formatted as `- [Formula Name] Hook text...` so our local `hookscore.py` can score them automatically).
@@ -758,6 +762,9 @@ Save your complete reply as `projects/{slug}/01_bible/master_bible.md`.
 4. `## STAGE-1 ASSET BIBLE` (Assign exact stable Asset IDs: `CHAR_A`, `CHAR_B`, ... with positive Painted-CGI surface descriptions, distinct silhouettes, genre secondary sheet, and recurring altered states; `CROWD_SHEET` if crowds appear; `LOC_1`, `LOC_2`, ... with explicit 3-Value Planes, 12 s `ambience_prompt`, and `room_acoustic`; `PROP_1`, `PROP_2`, ... with Act-1 plant & payoff ledger).
 5. `## ACT-BY-ACT BEAT SHEET & SHOT LIST` (Include an **Act-to-Act `#HEX` Color Script**, ~1 minute per Act, ~10–12 shots/Act, ~5.17 s default beat length; mix `standard`, `insert_hands_feet`, and `pillow_shot` beats; mark `transition_out` (`hard_cut`/`amber_flash`/`dip_black`/`dissolve`), spoken lines ending with `.`, NEVER combine doorway entrance + speech in one shot, avoid 1 mm near-contact hover beats, flag 2D-FX shots, `punchline_drop` / `impact_frame` / `muffle_drop` beats, and 2–3 self-contained `20–55 s` Shorts sequences per `yt-shorts`).
 6. `## BGM & SOUND DESIGN BRIEF` (Single continuous full-film instrumental score — e.g., close-mic felt upright piano, BPM, key — plus tactile micro-Foley & location room-tone ambience palette).
+
+## OUTPUT DELIVERY FORMAT
+Generate and provide a downloadable `master_bible.md` file containing the complete pure Markdown document (with exact `##` headings and intact Markdown tables). If direct file download is unavailable in the current chat mode, output the entire raw Markdown inside one single ```markdown code block with zero extra commentary outside it so it copies cleanly as raw `.md`.
 """
     out_path = pdir / "01_bible" / "NEON_PROMPT_1_BIBLE.txt"
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -812,7 +819,8 @@ def build_neon_prompt_2_act(pdir: Path, act: int) -> Path:
             f"AudioEvents: {ev_str} | TransOut: {tr_str} | Camera: {s['camera_move']} | Dialogue: {dl}"
         )
 
-    pack = f"""# WEB GEMINI 4 NEON (HIGH) — PROMPT 2: ACT {act:02d} 13-BLOCK DIRECTING BRIEF
+    pack = f"""@studio-showrunner-director
+# WEB GEMINI 4 NEON (HIGH) — PROMPT 2: ACT {act:02d} 13-BLOCK DIRECTING BRIEF
 # Project: {slug} | Genre: {genre} | Act {act:02d} ({len(act_shots)} shots)
 
 Write PURE CREATIVE MARKDOWN ONLY (zero JSON, zero ComfyUI sockets).
@@ -841,6 +849,7 @@ Save your complete reply as `projects/{slug}/01_bible/act_{act:02d}_notes.md`.
 {shot_dir_guidance}
 
 ## REQUIRED FORMAT PER SHOT (`## SHOT SXX`)
+- Setting Era: Assume an everyday contemporary world (2000s–present) unless the story explicitly requests a historical, vintage, or fantasy era. Add only a subtle, brief cue so visuals do not drift vintage or antique—do not name specific years, introduce unrequested gadgets, or over-detail modern props.
 For EVERY shot listed above, output all **13 directing blocks** cleanly using positive-only visual language, ending EVERY spoken dialogue line with `.`, and NEVER requesting background music inside the shot (`DIEGETIC AUDIO (NO MUSIC)`):
 1. `SCENE CONTEXT`
 2. `REFERENCE ROLES` (State what each Asset ID **controls AND ignores**; include altered state PNGs, `CROWD_SHEET`, and `PREVIS_SXX`; honor Face-Ref-Free Insert & Pillow-Shot locks!)
@@ -855,6 +864,9 @@ For EVERY shot listed above, output all **13 directing blocks** cleanly using po
 11. `SINGLE-KEY LIGHTING` (motivated warm key `#HEX`, chiaroscuro shadow `#HEX`, colored rim `#HEX`, foreground silhouettes)
 12. `DIEGETIC AUDIO (NO MUSIC)` + **`HARD LOCKS`** (`CAST LOCK`, `HANDS LOCK`, `PROP LOCK`, `SCREEN-DIRECTION LOCK`, `ANATOMY LOCK`, `LIGHT LOCK`)
 13. `TRANSITION OUT` (`hard_cut`, `amber_flash`, `dip_black`, `dissolve`, graphic `match_cut` handoff, or `j_cut`/`l_cut` audio bridge).
+
+## OUTPUT DELIVERY FORMAT
+Generate and provide a downloadable `act_{act:02d}_notes.md` file containing the complete pure Markdown document (with exact `##` headings and intact Markdown tables). If direct file download is unavailable in the current chat mode, output the entire raw Markdown inside one single ```markdown code block with zero extra commentary outside it so it copies cleanly as raw `.md`.
 """
     out_path = pdir / "01_bible" / f"NEON_PROMPT_2_ACT_{act:02d}.txt"
     out_path.write_text(pack.lstrip("\n"), encoding="utf-8")

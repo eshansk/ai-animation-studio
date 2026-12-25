@@ -1,5 +1,5 @@
 {
-  "id": "REPLACE_NODEA_USERNAME/studio-nodea-prep",
+  "id": "manaswinimadiraju/studio-nodea-prep",
   "title": "studio-nodea-prep",
   "code_file": "nodeA_prep.ipynb",
   "language": "python",
@@ -9,8 +9,15 @@
   "enable_tpu": false,
   "enable_internet": true,
   "dataset_sources": [
-    "REPLACE_NODEA_USERNAME/studio-prep-audio-weights",
-    "REPLACE_NODEA_USERNAME/studio-active-job"
+    "manaswinimadiraju/studio-prep-flux-2-klein-9b-kv-fp8",
+    "manaswinimadiraju/studio-prep-qwen-3-8b-fp8mixed",
+    "manaswinimadiraju/studio-prep-flux2-vae",
+    "manaswinimadiraju/studio-prep-qwen-image-2-1-turbo-int8-convrot",
+    "manaswinimadiraju/studio-prep-qwen3vl-8b-w4a8",
+    "manaswinimadiraju/studio-prep-qwen-image-2-1-vae-bf16",
+    "manaswinimadiraju/studio-prep-qwen3-tts-12hz-1-7b-base",
+    "manaswinimadiraju/studio-prep-qwen3-tts-tokenizer-12hz",
+    "manaswinimadiraju/studio-active-job"
   ],
   "competition_sources": [],
   "kernel_sources": [],

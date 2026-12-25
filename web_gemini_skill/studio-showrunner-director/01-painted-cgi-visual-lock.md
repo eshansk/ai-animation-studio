@@ -10,6 +10,11 @@ Every shot renders as **grounded 3D sculptural performance at 24 fps wearing han
 - **Chiaroscuro Dual-Key Lighting:** One strong motivated warm key light (oil lamp, tungsten bulb, sunset, streetlamp) against deep cool teal/slate shadows, plus a bold colored practical rim/bounce accent (magenta, cyan, amber) climbing the jaw, nose bridge, and cloth folds.
 - **Foreground Silhouettes & Live-Action Sensibility:** Frame wide and medium shots past dark out-of-focus foreground silhouette objects (hanging tools, doorway edges, railings, umbrella ribs) with subtle documentary breathing and fine painterly grain.
 
+### Contemporary Setting Baseline
+- Default to an everyday contemporary world (roughly 2000s–present) unless the user's story idea explicitly asks for a historical, vintage, or fantasy era.
+- Use only a light, brief cue (e.g., "everyday contemporary setting" or "casual present-day clothing")—just enough to prevent drift into ancient, antique, retro, or period-piece aesthetics.
+- Do NOT pin specific years (such as 2025/2026), do NOT add unrequested gadgets or tech props, and do NOT over-describe modern clothing, furniture, or objects; keep the era as a quiet background assumption so FLUX.2, Qwen-Image 2.1, and MiniMax H3 stay focused on character acting, framing, and emotion.
+
 ## 2. HARD MEDIA SPLIT — 2D Hand-Drawn FX Over 3D
 - **3D Layer:** Smooth 24 fps grounded character acting, costumes, props, and sets (`AnimeCadence` OFF).
 - **2D FX Layer:** Smoke curls, spark flecks, magic/energy wisps, rain impact splashes, shockwave rings, and ignition blooms render as **flat, jagged hand-drawn 2D gouache and ink elements** composited over 3D on **stepped 2s timing**.
