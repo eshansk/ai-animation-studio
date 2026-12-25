@@ -718,19 +718,23 @@ def build_neon_prompt_1_bible(pdir: Path, state: dict[str, Any]) -> Path:
     visual_rule = read_text_safe(WEB_SKILL_DIR / "01-painted-cgi-visual-lock.md") or strip_frontmatter(read_text_safe(RULES_DIR / "visual-style-painted-cgi.md"))
     continuity_rule = read_text_safe(WEB_SKILL_DIR / "03-continuity-and-13-blocks.md") or strip_frontmatter(read_text_safe(RULES_DIR / "production-continuity.md"))
     cinematic_rule_txt = read_text_safe(WEB_SKILL_DIR / "02-cinematic-scene-craft.md") or strip_frontmatter(read_text_safe(RULES_DIR / "cinematic-scene-craft.md"))
-    retention_rule = strip_frontmatter(read_text_safe(RULES_DIR / "youtube-retention.md"))
+    has_curated_06 = (WEB_SKILL_DIR / "06-youtube-retention-and-packaging.md").exists()
+    if has_curated_06:
+        raw_06 = read_text_safe(WEB_SKILL_DIR / "06-youtube-retention-and-packaging.md")
+        retention_rule = raw_06.split("# Part B —", 1)[0].strip().rstrip("- \n")
+    else:
+        retention_rule = re.sub(r"^> \*\*Skill Delegation:\*\*.*\n?", "", strip_frontmatter(read_text_safe(RULES_DIR / "youtube-retention.md")), flags=re.M).strip()
     genre_rule = strip_frontmatter(read_text_safe(RULES_DIR / f"genre-{genre}.md")).replace(".agents/skills/shot-director", "05-camera-and-shot-directing.md")
-    playbook = read_text_safe(PLAYBOOK_MD)
+    playbook_block = "" if has_curated_06 else (f"\n### 4B. Short-Drama Craft Reference\n{read_text_safe(PLAYBOOK_MD)}\n" if read_text_safe(PLAYBOOK_MD).strip() else "")
     ref_video_md = read_text_safe(pdir / "01_bible" / "ref_analysis" / "VIDEO.md")
     hooks_summary = summarize_hook_formulas()
-    has_curated_06 = (WEB_SKILL_DIR / "06-youtube-retention-and-packaging.md").exists()
     yt_pkg_guidance = (
-        "Use the curated verbatim `yt-package` rules inside your uploaded `06-youtube-retention-and-packaging.md` module (<=40 char mobile-safe title, 0–3 thumb words, zero title/thumb word overlap, <=2 ALL-CAPS words, include concrete number/name)."
+        "Follow the curated verbatim `yt-package` rules inside your uploaded `06-youtube-retention-and-packaging.md` module (<=40 char mobile-safe title, 0–3 thumb words, zero title/thumb word overlap, <=2 ALL-CAPS words, include concrete number/name)."
         if has_curated_06
         else read_skill_guidance(YT_PACKAGE_SKILL_MD, "Follow `yt-package` curiosity-gap, mobile truncation, and thumbnail non-redundancy rules.")
     )
     yt_shorts_guidance = (
-        "Use the curated verbatim `yt-shorts` rules inside your uploaded `06-youtube-retention-and-packaging.md` module (2–3 strictly non-overlapping 20–55 s contiguous shot spans, new hook line, loop point)."
+        "Follow the curated verbatim `yt-shorts` rules inside your uploaded `06-youtube-retention-and-packaging.md` module (2–3 strictly non-overlapping 20–55 s contiguous shot spans, new hook line, loop point)."
         if has_curated_06
         else read_skill_guidance(YT_SHORTS_SKILL_MD, "Follow `yt-shorts` 20–55 s self-contained arc, fresh hook line, and loop-point rules.")
     )
@@ -744,7 +748,7 @@ def build_neon_prompt_1_bible(pdir: Path, state: dict[str, Any]) -> Path:
 # WEB GEMINI 4 NEON (HIGH) — PROMPT 1: MASTER STORY & ASSET BIBLE
 # Project: {slug} | Genre: {genre} | Target Length: ~{dur_min} minutes (~{dur_min} Acts, ~{dur_min * 11} shots)
 
-You are the Creative Showrunner & Story Architect for a prestige **Painted CGI** animated short film.
+You are the Creative Showrunner, Story Architect & Master Prompt Author for a **Clean Scenic Painted CGI** animated short film.
 Write PURE CREATIVE MARKDOWN ONLY (zero JSON, zero Python, zero ComfyUI nodes).
 Save your complete reply as `projects/{slug}/01_bible/master_bible.md`.
 
@@ -767,28 +771,24 @@ Save your complete reply as `projects/{slug}/01_bible/master_bible.md`.
 ### 4. Genre Profile ({genre})
 {genre_rule}
 
-### 5. Short-Drama Craft Reference
-{playbook}
-
-### 6. Authoritative Hook Formulas (`yt-script/hooks.json` — Pick 5 DISTINCT Formulas for `## HOOKS`)
+{playbook_block}### 5. Authoritative Hook Formulas (`06-youtube-retention-and-packaging.md` / `hooks.json` — Pick 5 DISTINCT Formulas for `## HOOKS`)
 {hooks_summary}
 
-### 7. Authoritative Packaging Skill Rules (`yt-package/SKILL.md` — Ignore missing `~/.claude/youtube/voice.md`)
-{yt_pkg_guidance}
-
-### 8. Authoritative Shorts Extraction Rules (`yt-shorts/SKILL.md`)
-{yt_shorts_guidance}
+### 6. Packaging & Shorts Rules (`06-youtube-retention-and-packaging.md`)
+- **Packaging:** {yt_pkg_guidance}
+- **Shorts:** {yt_shorts_guidance}
 
 - **Hard Frame-Grid & Route Lock:** Every narrative shot's frame count MUST be strictly in `{{124, 158, 175, 209}}` (24 fps `17k + 5`; NEVER `107f` or `141f`), and every shot's route assignment MUST match this project's `route_policy` (`{state["route_policy"]}` — `A`, `B`, or `hybrid`).
-- Setting Era: Assume an everyday contemporary world (2000s–present) unless the story explicitly requests a historical, vintage, or fantasy era. Add only a subtle, brief cue so visuals do not drift vintage or antique—do not name specific years, introduce unrequested gadgets, or over-detail modern props.
+- **Hard Verbatim Prompt Hygiene (`07` & `09` — Downstream Subagents Copy Your Prompts Verbatim):** NEVER put raw `#HEX` codes, LoRA trigger tokens (`PBRSty1e`), franchise names (`Arcane`, `Pixar`, `Disney`), camera/film brands (`Hasselblad`, `Sony`, `Leica`, `Kodak`), or negative phrasing (`no photoreal`, `no plastic`, `no vocals`, `no drums`, `Must not appear`, `do not render`) inside ANY `*_PROMPT` block.
+- **Setting Era:** Assume an everyday contemporary world unless the story explicitly requests a historical, vintage, or fantasy era. Add only a subtle, brief cue so visuals do not drift vintage or antique—do not name specific years, introduce unrequested gadgets, or over-detail modern props.
 
 ## REQUIRED OUTPUT SECTIONS IN `master_bible.md` (Follow Your Uploaded Skill Modules `01`–`09`)
 1. `## LOGLINE & RETENTION ARC` (0:00–0:15 hook, 0:15–0:35 turn, 30–45 s pattern interrupts, information asymmetry clue, planning-only Act `#HEX` Color Script, climax + 2–4 s twist button).
-2. `## HOOKS` (Draft exactly **5 opening hooks** using **5 distinct formulas** from `yt-script/hooks.json` above, formatted with plain unescaped brackets `- [Formula Name] Hook text...` so our local `hookscore.py` can score them automatically).
-3. `## PACKAGING` (Draft Title + Thumbnail pairs strictly following `yt-package` rules above, formatted as `- TITLE: ...` and `- THUMB: ...` so our local `title.py` can lint them automatically).
-4. `## STAGE-1 ASSET BIBLE` (Assign exact stable Asset IDs with **verbatim copy-ready prompts** per `07-image-prompt-craft.md` & `09-audio-and-tts-prompt-craft.md`: `CHAR_A`, `CHAR_B`, ... with unified 7.5-head proportions, `BASE_SHEET_PROMPT`, `TURNAROUND_SHEET_PROMPT`, `SECONDARY_SHEET_PROMPT`, `STYLE_REF_FROM: CHAR_A_clean.png` on supporting cast, and `STATE_GEN_MODE: image | windtest` + `STATE_PROMPT`; `CROWD_SHEET` with `CROWD_SHEET_PROMPT` if crowds appear; optional `SCALE_REF_*` with `SCALE_REF_PROMPT`; `LOC_1`, `LOC_2`, ... with 3-Value Planes, `ROOM_ACOUSTIC`, 12 s `AMBIENCE_PROMPT`, `PLATE_PROMPT`, `REVERSE_PLATE_PROMPT`, optional `DETAIL_PLATE_PROMPT`; `PROP_1`, `PROP_2`, ... with Act-1 plant & payoff ledger, `PROP_PROMPT`, and optional `STATE_VARIANT_PROMPT`s).
-5. `## ACT-BY-ACT BEAT SHEET & SHOT LIST` (Planning-only Act `#HEX` Color Script — translate to plain color words inside prompts; ~1 minute per Act, ~10–12 shots/Act, ~5.17 s default beat length; mix `standard`, `insert_hands_feet`, and `pillow_shot` beats; mark `transition_out` (`hard_cut`/`amber_flash`/`dip_black`/`dissolve`), spoken lines ending with `.`, NEVER combine doorway entrance + speech in one shot, avoid 1 mm near-contact hover beats, flag 2D-FX shots, `punchline_drop` / `impact_frame` / `muffle_drop` beats, and 2–3 strictly non-overlapping self-contained `20–55 s` Shorts sequences per `yt-shorts`).
-6. `## BGM & SOUND DESIGN BRIEF` (Verbatim pure-instrumental `BGM_PROMPT`, `BGM_MOOD`, `BPM`, `KEYSCALE` [lowercase `major`/`minor`], and single-digit `TIMESIGNATURE` [`4`/`3`/`6`/`2`] for single continuous `ACE-Step 1.5` score per `09` — plus tactile micro-Foley & location room-tone palette).
+2. `## HOOKS` (Draft exactly **5 opening hooks** using **5 distinct formulas** from `hooks.json` above, formatted with plain unescaped brackets `- [Formula Name] Hook text...` targeting `hookscore.py` `STRONG >= 72` — include `you`/`your` in the first 6 words so `ADDRESS` does not bottleneck).
+3. `## PACKAGING` (Draft 3 Title + Thumbnail pairs strictly following `06-youtube-retention-and-packaging.md`, formatted as `- TITLE: ...` and `- THUMB: ...` so local `title.py` lints them cleanly).
+4. `## STAGE-1 ASSET BIBLE` (Assign exact stable Asset IDs with **verbatim copy-ready positive prompts** per `07-image-prompt-craft.md` & `09-audio-and-tts-prompt-craft.md`: `CHAR_A`, `CHAR_B`, ... with unified 7.5-head proportions, `BASE_SHEET_PROMPT`, `TURNAROUND_SHEET_PROMPT`, `SECONDARY_SHEET_PROMPT`, `STYLE_REF_FROM: CHAR_A_clean.png` on supporting cast, and `STATE_GEN_MODE: image` default [`windtest` ONLY if mid-shot transformation or exact structural lock requires vertical 3:4 video] + single-image `N = 1` `STATE_PROMPT` [ZERO image tags, ending `Keep everything else unchanged.`]; `CROWD_SHEET` with `STYLE_REF_FROM: CHAR_A_clean.png` & `CROWD_SHEET_PROMPT` if crowds appear; optional `SCALE_REF_*` with `SCALE_REF_PROMPT`; `LOC_1`, `LOC_2`, ... with 3-Value Planes, `ROOM_ACOUSTIC`, 12 s positive `AMBIENCE_PROMPT`, `PLATE_PROMPT`, `REVERSE_PLATE_PROMPT`, optional `DETAIL_PLATE_PROMPT`; `PROP_1`, `PROP_2`, ... with Act-1 plant & payoff ledger, compact `25–55` word `PROP_PROMPT` [NO RGBA wrapper — Node A adds it automatically], and optional `N = 1` `STATE_VARIANT_PROMPT`s [ZERO image tags, ending `Keep everything else unchanged.`]).
+5. `## ACT-BY-ACT BEAT SHEET & SHOT LIST` (Planning-only Act `#HEX` Color Script — translate to plain color words inside prompts; ~1 minute per Act, ~10–12 shots/Act, ~5.17 s default beat length; mix `standard`, `insert_hands_feet`, and `pillow_shot` beats; mark `transition_out` (`hard_cut`/`amber_flash`/`dip_black`/`dissolve`), spoken lines ending with `.`, NEVER combine doorway entrance + speech in one shot, avoid 1 mm near-contact hover beats, flag 2D-FX shots, `punchline_drop` / `impact_frame` / `muffle_drop` beats, and 2–3 strictly non-overlapping self-contained `20–55 s` Shorts sequences per `06`).
+6. `## BGM & SOUND DESIGN BRIEF` (Verbatim **pure-positive instrumental** `BGM_PROMPT` [NEVER write `no vocals`/`no drums` — Node A enforces `lyrics=""` & `language="unknown"`], `BGM_MOOD`, `BPM`, `KEYSCALE` [lowercase `major`/`minor`], and single-digit `TIMESIGNATURE` [`4`/`3`/`6`/`2`] for single continuous `ACE-Step 1.5` score per `09` — plus tactile micro-Foley & location room-tone palette).
 
 ## OUTPUT DELIVERY FORMAT
 Generate and provide a downloadable `master_bible.md` file containing the complete pure Markdown document (with exact `##` headings and intact Markdown tables). If direct file download is unavailable in the current chat mode, output the entire raw Markdown inside one single ```markdown code block with zero extra commentary outside it so it copies cleanly as raw `.md`.
@@ -820,10 +820,27 @@ def build_neon_prompt_2_act(pdir: Path, act: int) -> Path:
         else read_skill_guidance(SHOT_DIRECTOR_SKILL_MD, "Follow `shot-director`: specify shot size, angle/height, lens & focus, one purposeful camera move, holds, and screen direction.")
     )
 
+    def _char_asset_tag(c: dict[str, Any]) -> str:
+        extras: list[str] = []
+        if c.get("turnaround_sheet_prompt"):
+            extras.append("+turnaround")
+        st_list = sorted(set(c.get("wind_test_states") or []) | set((c.get("state_prompts") or {}).keys()))
+        if st_list:
+            extras.append("+states:" + "/".join(st_list))
+        ext = (", " + ", ".join(extras)) if extras else ""
+        return f"{c['id']} ({c['name']}, {c['standin_color']}{ext})"
+
+    def _prop_asset_tag(p: dict[str, Any]) -> str:
+        sv = p.get("state_variants")
+        v_keys = list(sv.keys()) if isinstance(sv, dict) else ([str(x.get("state")) for x in sv if isinstance(x, dict) and x.get("state")] if isinstance(sv, list) else [])
+        v_str = "/".join(v_keys)
+        ext = f", +variants:{v_str}" if v_str else ""
+        return f"{p['id']} ({p['name']}{ext})"
+
     asset_lines = [
-        f"- Characters: {', '.join(c['id'] + ' (' + c['name'] + ', ' + c['standin_color'] + (', +turnaround' if c.get('turnaround_sheet_prompt') else '') + ')' for c in am['characters'])}",
+        f"- Characters: {', '.join(_char_asset_tag(c) for c in am['characters'])}",
         f"- Locations: {', '.join(l['id'] + ' (' + l['name'] + (', +reverse' if l.get('reverse_plate_prompt') else '') + (', +detail' if l.get('detail_plate_prompt') else '') + ')' for l in am['locations'])}",
-        f"- Props: {', '.join(p['id'] + ' (' + p['name'] + ')' for p in am['props'])}",
+        f"- Props: {', '.join(_prop_asset_tag(p) for p in am['props'])}",
     ]
     if am.get("crowd_sheet"):
         asset_lines.append("- Crowd: CROWD_SHEET (RED; PURPLE = trigger extra rendered via CROWD_SHEET)")
@@ -841,10 +858,15 @@ def build_neon_prompt_2_act(pdir: Path, act: int) -> Path:
         tr = s.get("transition_out") or {"type": "hard_cut", "duration_sec": 0.0}
         tr_str = f"{tr.get('type', 'hard_cut')}({tr.get('duration_sec', 0.0)}s)"
         hex_str = f" | ColorScript: {s['color_script_hex']}" if s.get("color_script_hex") else ""
+        previs_pngs: list[str] = []
+        for p_pfx in ("layout_frame0", "placement_map"):
+            if (pdir / "03_previs" / f"{p_pfx}_{s['shot_id']}.png").exists():
+                previs_pngs.append(f"{p_pfx}_{s['shot_id']}.png")
+        pv_str = f" | PrevisPNGs: {','.join(previs_pngs)}" if previs_pngs else ""
         shot_rows.append(
             f"- **{s['shot_id']}** [{fn_str}] | {s['frames']}f ({s['duration_sec']}s, eff {s['effective_duration_sec']}s){chain_str} | "
             f"{s['route']} | {s['previs_mode']} | {s['lens_mm']}mm ({s['fov_deg']}°) | "
-            f"Loc: {s['location_id']}{hex_str} | Cast: {','.join(s['character_ids']) or 'None'} ({states_str}) | "
+            f"Loc: {s['location_id']}{hex_str}{pv_str} | Cast: {','.join(s['character_ids']) or 'None'} ({states_str}) | "
             f"Props: {','.join(s['prop_ids']) or 'None'} | {crowd_str} | 2D FX: {s['has_2d_fx']} | "
             f"AudioEvents: {ev_str} | TransOut: {tr_str} | Camera: {s['camera_move']} | Dialogue: {dl}"
         )
@@ -875,14 +897,15 @@ Save your complete reply as `projects/{slug}/01_bible/act_{act:02d}_notes.md`.
 ### 4. Cinematic Scene Craft (Painted CGI × *A Silent Voice* Staging, Transitions & Sound)
 {cinematic_rule_txt}
 
-### 5. Authoritative Camera Grammar (`shot-director/SKILL.md`)
+### 5. Authoritative Camera Grammar (`05-camera-and-shot-directing.md`)
 {shot_dir_guidance}
 
 ## REQUIRED FORMAT PER SHOT (`## SHOT SXX`)
-- Setting Era: Assume an everyday contemporary world (2000s–present) unless the story explicitly requests a historical, vintage, or fantasy era. Add only a subtle, brief cue so visuals do not drift vintage or antique—do not name specific years, introduce unrequested gadgets, or over-detail modern props.
-For EVERY shot listed above, output all **13 directing blocks** PLUS **3 verbatim copy-ready prompt blocks** (`07`, `08`, `09`) using positive-only Clean Scenic Painted CGI language (translate ColorScript `#HEX` into plain color words inside prompts!), ending EVERY spoken dialogue line with `.`, and NEVER requesting background music inside the shot (`DIEGETIC AUDIO (NO MUSIC)`):
+- **Setting Era:** Assume an everyday contemporary world unless the story explicitly requests a historical, vintage, or fantasy era. Add only a subtle, brief cue so visuals do not drift vintage or antique—do not name specific years, introduce unrequested gadgets, or over-detail modern props.
+- **Hard Verbatim Prompt Hygiene (`07`, `08`, `09`):** Downstream subagents copy your 3 prompt blocks **verbatim**. NEVER include raw `#HEX` codes (translate ColorScript `#HEX` into plain painterly color words), LoRA trigger tokens (`PBRSty1e`), franchise names (`Arcane`, `Pixar`, `Disney`), camera/film brands (`Hasselblad`, `Sony`, `Leica`, `Kodak`), or negative phrasing (`no photoreal`, `no plastic`, `Must not appear`, `do not render`) inside `FRAME0_PROMPT`, `H3_VIDEO_PROMPT`, or `FOLEY_PROMPT`.
+For EVERY shot listed above, output all **13 directing blocks** PLUS **3 verbatim copy-ready prompt blocks** (`07`, `08`, `09`) using positive-only Clean Scenic Painted CGI language, ending EVERY spoken dialogue line with `.`, and NEVER requesting background music inside the shot (`DIEGETIC AUDIO (NO MUSIC)`):
 1. `SCENE CONTEXT`
-2. `REFERENCE ROLES` (State what each Asset ID **controls AND ignores**; cite `_turnaround` panels, `_reverse`/`_detail` plates, altered state PNGs, `CROWD_SHEET`, `placement_map_SXX`, and `PREVIS_SXX` on `cpp_choreo_dump` shots ONLY; honor Face-Ref-Free Insert & Pillow-Shot locks!)
+2. `REFERENCE ROLES` (State what each Asset ID **controls AND ignores**; cite `_turnaround` panels, `_reverse`/`_detail` plates, altered state PNGs, prop variants, `CROWD_SHEET`, `placement_map_SXX`, and `PREVIS_SXX` on `cpp_choreo_dump` shots ONLY; honor Face-Ref-Free Insert [NEVER cite `CHAR_*_secondary` or `*_sheet_clip1`] & Pillow-Shot [zero `CHAR_*`] locks!)
 3. `LOCATION MAP`
 4. `MID-ACTION FIRST FRAME` (exact screen `x/y %` + subject scale + lighting mood)
 5. `FORMAT & DURATION`
@@ -894,8 +917,8 @@ For EVERY shot listed above, output all **13 directing blocks** PLUS **3 verbati
 11. `LIGHTING` (story-motivated key, shadow tone, practical rim, foreground depth — plain color words in prompts)
 12. `DIEGETIC AUDIO (NO MUSIC)` + **`HARD LOCKS`** (all 6 base locks + 1–2 shot-specific custom locks)
 13. `TRANSITION OUT` (`hard_cut`, `amber_flash`, `dip_black`, `dissolve`, graphic `match_cut` handoff, or `j_cut`/`l_cut` audio bridge)
-- **`### FRAME0_PROMPT`** (or `NONE (chained shot)` iff `context_chain_from` is set; clean subject-first positive `FLUX.2 Klein 9B` prompt per `07`)
-- **`### H3_VIDEO_PROMPT`** (complete 6-section `Ref2VA` IR per `08` using stable Asset IDs, `[reference generation]` summary, `350–500` word `detailed_description` with bare `[Shot 1]`, all base + custom `HARD LOCKS`, `.` ending every `<d>` line, zero TTS tags in `<d>`, and `non_diegetic_music: N/A`)
+- **`### FRAME0_PROMPT`** (or `NONE (chained shot)` iff `context_chain_from` is set; clean subject-first positive `FLUX.2 Klein 9B` prompt per `07` matching Node A's exact `MAX_FRAME0_REFS = 3` ref order: **2-char shot** -> `image 1 = CHAR 1`, `image 2 = CHAR 2`, `image 3 = LOC`; **1-char shot** -> `image 1 = CHAR 1`, `image 2 = LOC`; **0-char pillow shot** -> `image 1 = LOC`; never write `image 3` on a 1-char shot; when `layout_frame0_SXX.png` is listed and used for blocking, it takes the final ref slot)
+- **`### H3_VIDEO_PROMPT`** (complete 6-section `Ref2VA` IR per `08` using stable Asset IDs, `[reference generation]` summary, `350–500` word `detailed_description` with bare `[Shot 1]`, all 6 base + 1–2 custom `HARD LOCKS`, `.` ending every `<d>` line, ZERO `[sigh]`/`[chuckle]` TTS tags inside `<d>` [describe the breath visually instead], **OMIT `<d>...</d>` completely on `insert_hands_feet` shots** [off-screen dialogue mixes in post without H3 lip-sync], and `non_diegetic_music: N/A`)
 - **`### FOLEY_PROMPT`** (concrete 24 fps diegetic contact SFX only per `09` — zero music, zero speech).
 
 ## OUTPUT DELIVERY FORMAT

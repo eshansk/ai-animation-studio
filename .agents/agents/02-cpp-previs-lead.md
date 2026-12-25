@@ -44,6 +44,7 @@ Write one valid JSON file per C++-tagged shot in the active Act (filenames insid
     "env_depth_mp4": "env_depth_S01.mp4",
     "env_wire_mp4": "env_wire_S01.mp4",
     "contact_sheet_png": "contact_sheet_S01.png",
+    "layout_frame0_png": "layout_frame0_S01.png",
     "placement_map_png": null
   },
   "emit_placement_map": false,

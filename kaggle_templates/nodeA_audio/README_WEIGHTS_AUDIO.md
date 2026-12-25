@@ -30,11 +30,11 @@ studio-prep-audio-weights/
 2. **Overlapped 4-vCPU Pre-Splicing During ComfyUI Boot:** Runs 4-worker FFmpeg multi-take 24 fps pre-splicing **concurrently while ComfyUI servers start up**, writing single-segment cuts directly to `/tmp/ComfyUI/input/` with zero extra disk copy — eliminates **~15–25 s** of idle GPU wait.
 3. **Optional Local `hf_cache/` Symlink + Race-Free `HunyuanDependenciesLoader` Barrier:** Pre-populates `/tmp/huggingface/hub/` from `studio-prep-audio-weights/hf_cache/` when present (saves **~30–60 s** of SigLIP2/CLAP downloads), and synchronizes GPU 0's first `HunyuanDependenciesLoader` load before GPU 1 steals Foley (even on short-film BGM or `skip_bgm: true`) so two processes never race on the HF cache.
 4. **Parallel GPU 0 (Foley) || GPU 1 (ACE-Step 1.5 BGM -> Dynamic Work-Stealing):** GPU 1 generates `bgm_master.wav` ONCE (~45–90 s), calls `/free`, and immediately joins GPU 0 draining remaining Foley shots (**~45% faster** overall, bit-identical seeds!).
-5. **Resident Hot-VRAM Execution (`force_offload=False`) + `--fp32-vae` Turing Guard:** Keeps HunyuanVideo-Foley FP8/FP16 (<8 GB VRAM) resident across all shots while `--fp32-vae` eliminates Turing `VAEDecodeAudio` half-precision crashes.
+5. **DynamicVRAM + `--cache-classic` + Resident Hot-VRAM (`force_offload=False`) + `--fp32-vae` Turing Guard:** Keeps HunyuanVideo-Foley FP8/FP16 (<8 GB VRAM) and loaders warm across all 28–36 clips (with explicit `/free` after ACE-Step 1.5 BGM), while `--fp32-vae` eliminates Turing `VAEDecodeAudio` half-precision crashes.
 6. **Exact `audio_trim_in_sec` Leading Alignment + `+0.25 s` J/L Tail + Silent-Stem Guard + Stem-4 12.0 s Location Room-Tone Loops (`ambience_{LOC_ID}.wav`, ~20 s/location, zero extra weights!).**
 
-## Realistic Kaggle 2× T4 Wall-Clock Budget (Full 2–5 Minute Film)
-- **Cold Boot + Overlapped 4-vCPU Pre-Splicing:** **~1.5–2.5 min** (both GPUs start rendering the instant servers come online).
-- **ACE-Step 1.5 Continuous Score (2–5 min track, 8 steps Turbo, GPU 1):** **~0.8–2.0 min** (completely hidden behind Foley!).
-- **HunyuanVideo-Foley (~25–45 shots × 5.17 s, 50 steps Euler FP8/FP16 across BOTH T4s after BGM finishes):** ~20–35 s/shot/GPU -> **~4.5–11.0 min** total across both T4s.
-- **Total Phase-4 Audio Run (Once Per Entire Film):** **~6.0–13.5 minutes total** (< 1% of weekly Node A quota).
+## Brutally Honest Kaggle 2× T4 Wall-Clock Budget (Full 2–5 Minute Film)
+- **Cold Boot + Weight Staging + Overlapped 4-vCPU Pre-Splicing:** **~3.0–4.5 min** (both GPUs start rendering the instant servers come online).
+- **ACE-Step 1.5 Continuous Score (2–5 min track, 8 steps Turbo, GPU 1):** **~1.0–2.0 min** (completely hidden behind Foley!).
+- **HunyuanVideo-Foley (~22–36 shots × 5.17 s + location ambience loops, 50 steps Euler across BOTH T4s after BGM finishes):** ~20–35 s/clip/GPU -> **~5.5–10.5 min** total across both T4s.
+- **Total Phase-4 Audio Run (Once Per Entire Film):** **~9–15 minutes total** (< 1% of weekly Node A quota).
